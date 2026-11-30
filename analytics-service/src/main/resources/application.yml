@@ -1,0 +1,14 @@
+server:
+  port: ${PORT:8083}
+spring:
+  application:
+    name: analytics-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/monitor}
+    username: ${DB_USER:monitor}
+    password: ${DB_PASSWORD:monitor}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus

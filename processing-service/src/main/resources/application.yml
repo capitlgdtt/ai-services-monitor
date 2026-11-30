@@ -1,0 +1,26 @@
+server:
+  port: ${PORT:8082}
+spring:
+  application:
+    name: processing-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/monitor}
+    username: ${DB_USER:monitor}
+    password: ${DB_PASSWORD:monitor}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: processing-v1
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+    listener:
+      ack-mode: record
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus

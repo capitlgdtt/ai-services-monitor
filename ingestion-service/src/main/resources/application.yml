@@ -1,0 +1,18 @@
+server:
+  port: ${PORT:8081}
+spring:
+  application:
+    name: ingestion-service
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: all
+      properties:
+        delivery.timeout.ms: 10000
+        request.timeout.ms: 5000
+        max.block.ms: 10000
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
