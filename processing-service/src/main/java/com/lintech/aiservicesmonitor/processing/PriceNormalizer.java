@@ -11,7 +11,7 @@ final class PriceNormalizer {
     private PriceNormalizer() {}
 
     static NormalizedPrice normalize(ModelPrice price) {
-        if (price.tokens() <= 0 || price.amount().signum() < 0) {
+        if (price.tokens() <= 0) {
             throw new IllegalArgumentException("Expected positive token count and nonnegative amount");
         }
         String model = price.model().strip().toLowerCase(Locale.ROOT);
@@ -20,10 +20,16 @@ final class PriceNormalizer {
         }
         String currency = Currency.getInstance(price.currency().strip().toUpperCase(Locale.ROOT))
                 .getCurrencyCode();
-        BigDecimal amount = price.amount().movePointRight(6)
-                .divide(BigDecimal.valueOf(price.tokens()), 8, RoundingMode.HALF_UP);
-        return new NormalizedPrice(model, currency, amount);
+        return new NormalizedPrice(model, currency, perMillion(price.amount(), price.tokens()),
+                perMillion(price.outputAmount(), price.tokens()));
     }
 
-    record NormalizedPrice(String model, String currency, BigDecimal pricePerMillionTokens) {}
+    private static BigDecimal perMillion(BigDecimal amount, long tokens) {
+        if (amount == null) return null;
+        if (amount.signum() < 0) throw new IllegalArgumentException("Negative amount");
+        return amount.movePointRight(6)
+                .divide(BigDecimal.valueOf(tokens), 8, RoundingMode.HALF_UP);
+    }
+
+    record NormalizedPrice(String model, String currency, BigDecimal pricePerMillionTokens, BigDecimal outputPricePerMillionTokens) {}
 }

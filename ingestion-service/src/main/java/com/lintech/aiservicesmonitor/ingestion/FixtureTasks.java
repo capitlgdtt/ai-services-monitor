@@ -26,15 +26,16 @@ class FixtureTasks {
     Accepted submit(@Valid @RequestBody Request request) {
         List<ModelPrice> models = switch (request.snapshot()) {
             case baseline -> List.of(price("text-small", "0.25"), price("text-legacy", "0.50"));
+            case variable -> List.of(new ModelPrice("text-small", "usd", null, 1000, BigDecimal.ONE), price("text-large", "0.80"));
             case updated -> List.of(price("text-small", "0.20"), price("text-large", "0.80"));
         };
         var task = new ObservationTask(request.taskId(), "demo-ai", request.observedAt(),
-                ObservationTask.FIXTURE_SOURCE, models);
+                ObservationTask.FIXTURE_SOURCE, models, true);
         publisher.publish(task);
         return new Accepted(task.taskId(), task.source());
     }
 
-    enum Snapshot { baseline, updated }
+    enum Snapshot { baseline, updated, variable }
 
     record Request(@NotNull UUID taskId, @NotNull Instant observedAt, @NotNull Snapshot snapshot) {}
     record Accepted(UUID taskId, String source) {}

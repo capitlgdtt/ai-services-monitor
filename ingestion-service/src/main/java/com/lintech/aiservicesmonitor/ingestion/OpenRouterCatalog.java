@@ -24,24 +24,20 @@ record OpenRouterCatalog(List<ModelPrice> prices, int unpriced) {
             if (id.isBlank() || !seen.add(id)) {
                 throw new IllegalArgumentException("Missing or duplicate model ID");
             }
-            var field = row.path("pricing").path("prompt");
-            if (field.isMissingNode() || field.isNull()) {
-                unpriced++;
-                continue;
-            }
-            var price = new BigDecimal(field.asString());
-            if (price.compareTo(BigDecimal.ONE.negate()) == 0) {
-                unpriced++;
-                continue;
-            }
-            if (price.signum() < 0) {
-                throw new IllegalArgumentException("Unexpected negative prompt price");
-            }
-            prices.add(new ModelPrice(id, "USD", price, 1));
-        }
-        if (prices.isEmpty()) {
-            throw new IllegalArgumentException("No published prompt prices in response");
+            var pricing = row.path("pricing");
+            BigDecimal input = fixedPrice(pricing.path("prompt"));
+            BigDecimal output = fixedPrice(pricing.path("completion"));
+            if (input == null) unpriced++;
+            prices.add(new ModelPrice(id, "USD", input, 1, output));
         }
         return new OpenRouterCatalog(List.copyOf(prices), unpriced);
+    }
+
+    private static BigDecimal fixedPrice(JsonNode field) {
+        if (field.isMissingNode() || field.isNull()) return null;
+        var price = new BigDecimal(field.asString());
+        if (price.compareTo(BigDecimal.ONE.negate()) == 0) return null;
+        if (price.signum() < 0) throw new IllegalArgumentException("Unexpected negative price");
+        return price;
     }
 }

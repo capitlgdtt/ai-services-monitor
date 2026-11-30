@@ -46,7 +46,8 @@ class OpenRouterSourceTest {
         firstStatus = 503;
         var catalog = source.fetch(models);
         assertEquals(2, calls.get());
-        assertEquals(2, catalog.prices().size());
+        assertEquals(3, catalog.prices().size());
+        assertNull(catalog.prices().getLast().amount());
         assertEquals(0, catalog.prices().getFirst().amount().signum());
         assertEquals(1, catalog.unpriced());
         assertEquals(429, assertThrows(ResponseStatusException.class, () -> source.fetch(models))

@@ -22,9 +22,9 @@ class OpenRouterTasks {
     Receipt collect(@RequestParam UUID taskId) {
         var catalog = source.fetch(OpenRouterSource.MODELS);
         var task = new ObservationTask(taskId, "openrouter", Instant.now(),
-                OpenRouterSource.MODELS.toString(), catalog.prices());
+                OpenRouterSource.MODELS.toString(), catalog.prices(), true);
         publisher.publish(task);
-        return new Receipt(taskId, catalog.prices().size(), catalog.unpriced());
+        return new Receipt(taskId, catalog.prices().size() - catalog.unpriced(), catalog.unpriced());
     }
 
     record Receipt(UUID taskId, int pricedModels, int modelsWithoutFixedInputPrice) {}
