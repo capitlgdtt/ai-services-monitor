@@ -28,6 +28,31 @@ paths:
         '400': {description: Missing or invalid taskId}
         '429': {description: Collection rate limit reached}
         '503': {description: Source or broker unavailable}
+  /api/v1/sources/deepinfra/collect:
+    servers:
+      - url: http://localhost:8081
+    post:
+      summary: Collect Active public DeepInfra models and standard token rates
+      parameters:
+        - name: taskId
+          in: query
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '202':
+          description: Kafka acknowledged the fetched snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [taskId, pricedModels, modelsWithoutFixedInputPrice]
+                properties:
+                  taskId: {type: string, format: uuid}
+                  pricedModels: {type: integer}
+                  modelsWithoutFixedInputPrice: {type: integer}
+        '400': {description: Missing or invalid taskId}
+        '429': {description: Collection rate limit reached}
+        '503': {description: Source or broker unavailable}
   /api/v1/fixture-tasks:
     servers:
       - url: http://localhost:8081
@@ -94,8 +119,42 @@ paths:
                 items: {$ref: '#/components/schemas/Change'}
         '400': {description: Invalid UUID or reversed time order}
         '404': {description: Snapshot does not belong to this service}
+  /api/v1/services/comparison:
+    get:
+      summary: Compare matching published token prices across two services
+      parameters:
+        - {name: left, in: query, required: true, schema: {type: string}}
+        - {name: right, in: query, required: true, schema: {type: string}}
+        - {name: at, in: query, schema: {type: string, format: date-time}}
+      responses:
+        '200':
+          description: Latest snapshot from each service on or before the requested instant
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  left: {$ref: '#/components/schemas/SnapshotRef'}
+                  right: {$ref: '#/components/schemas/SnapshotRef'}
+                  unit: {type: string, enum: [per_million_tokens]}
+                  models:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        left: {$ref: '#/components/schemas/Model'}
+                        right: {$ref: '#/components/schemas/Model'}
+        '400': {description: Invalid cutoff or service pair}
+        '404': {description: One of the snapshots is missing for the requested time}
 components:
   schemas:
+    SnapshotRef:
+      type: object
+      properties:
+        service: {type: string}
+        taskId: {type: string, format: uuid}
+        observedAt: {type: string, format: date-time}
+        source: {type: string}
     Observation:
       type: object
       properties:
