@@ -16,7 +16,10 @@ class OpenRouterSourceTest {
     private HttpServer server;
     private URI models;
     private final AtomicInteger calls = new AtomicInteger();
-    private final OpenRouterSource source = new OpenRouterSource(new JsonMapper());
+    private final CatalogClient source = new CatalogClient("openrouter");
+    private PriceCatalog fetch() {
+        return source.fetch(models, body -> PriceCatalog.openRouter(new JsonMapper(), body));
+    }
     private String robots = "User-agent: *\nAllow: /";
     private int firstStatus = 200;
     private String body = """
@@ -44,27 +47,27 @@ class OpenRouterSourceTest {
     @Test
     void retriesTemporaryFailureAndKeepsFreeModels() {
         firstStatus = 503;
-        var catalog = source.fetch(models);
+        var catalog = fetch();
         assertEquals(2, calls.get());
         assertEquals(3, catalog.prices().size());
         assertNull(catalog.prices().getLast().amount());
         assertEquals(0, catalog.prices().getFirst().amount().signum());
         assertEquals(1, catalog.unpriced());
-        assertEquals(429, assertThrows(ResponseStatusException.class, () -> source.fetch(models))
+        assertEquals(429, assertThrows(ResponseStatusException.class, () -> fetch())
                 .getStatusCode().value());
     }
 
     @Test
     void respectsRobotsDisallowBeforeFetchingModels() {
         robots = "User-agent: *\nDisallow: /api/";
-        assertThrows(ResponseStatusException.class, () -> source.fetch(models));
+        assertThrows(ResponseStatusException.class, () -> fetch());
         assertEquals(0, calls.get());
     }
 
     @Test
     void rejectsMalformedSnapshot() {
         body = "{\"data\":[{\"id\":\"x\",\"pricing\":{\"prompt\":\"invalid\"}}]}";
-        assertThrows(ResponseStatusException.class, () -> source.fetch(models));
+        assertThrows(ResponseStatusException.class, () -> fetch());
         assertEquals(1, calls.get());
     }
 }

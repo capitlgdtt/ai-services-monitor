@@ -8,9 +8,9 @@ import io.github.resilience4j.ratelimiter.RateLimiterConfig;
 import io.github.resilience4j.retry.Retry;
 import io.github.resilience4j.retry.RetryConfig;
 import org.springframework.http.HttpStatus;
-import org.springframework.stereotype.Component;
+import java.util.function.Function;
 import org.springframework.web.server.ResponseStatusException;
-import tools.jackson.databind.ObjectMapper;
+
 
 import java.io.IOException;
 import java.net.URI;
@@ -21,24 +21,25 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 
-@Component
-class OpenRouterSource {
-    static final URI MODELS = URI.create("https://openrouter.ai/api/v1/models");
+class CatalogClient {
     private static final String AGENT = "AiServicesMonitor";
-    private final ObjectMapper json;
+    private final String source;
     private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
-    private final Retry retry = Retry.of("openrouter", RetryConfig.custom()
-            .maxAttempts(2).waitDuration(Duration.ofSeconds(1)).retryExceptions(IOException.class).build());
-    private final CircuitBreaker breaker = CircuitBreaker.of("openrouter", CircuitBreakerConfig.custom()
-            .slidingWindowSize(5).minimumNumberOfCalls(3).waitDurationInOpenState(Duration.ofSeconds(60)).build());
-    private final RateLimiter limiter = RateLimiter.of("openrouter", RateLimiterConfig.custom()
-            .limitForPeriod(1).limitRefreshPeriod(Duration.ofSeconds(15)).timeoutDuration(Duration.ZERO).build());
+    private final Retry retry;
+    private final CircuitBreaker breaker;
+    private final RateLimiter limiter;
 
-    OpenRouterSource(ObjectMapper json) {
-        this.json = json;
+    CatalogClient(String source) {
+        this.source = source;
+        retry = Retry.of(source, RetryConfig.custom()
+                .maxAttempts(2).waitDuration(Duration.ofSeconds(1)).retryExceptions(IOException.class).build());
+        breaker = CircuitBreaker.of(source, CircuitBreakerConfig.custom()
+                .slidingWindowSize(5).minimumNumberOfCalls(3).waitDurationInOpenState(Duration.ofSeconds(60)).build());
+        limiter = RateLimiter.of(source, RateLimiterConfig.custom()
+                .limitForPeriod(1).limitRefreshPeriod(Duration.ofSeconds(15)).timeoutDuration(Duration.ZERO).build());
     }
 
-    OpenRouterCatalog fetch(URI models) {
+    PriceCatalog fetch(URI models, Function<String, PriceCatalog> parser) {
         if (!limiter.acquirePermission()) {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Collection is rate limited");
         }
@@ -51,14 +52,14 @@ class OpenRouterSource {
                         .isAllowed(models.toString())) {
                     throw new IOException("Collection disallowed by robots.txt");
                 }
-                return OpenRouterCatalog.parse(json, get(models, false));
+                return parser.apply(get(models, false));
             });
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Collection interrupted", ex);
         } catch (Exception ex) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "OpenRouter collection unavailable", ex);
+                    source + " collection unavailable", ex);
         }
     }
 
