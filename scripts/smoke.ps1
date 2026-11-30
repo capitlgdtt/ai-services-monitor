@@ -38,3 +38,24 @@ foreach ($index in 0, 1) {
     }
 }
 Write-Output 'Smoke passed: Kafka tasks, PostgreSQL history, REST models and prices.'
+
+$diffUrl = "$AnalyticsUrl/api/v1/services/demo-ai/changes"
+$changes = Invoke-RestMethod "${diffUrl}?from=$($before.taskId)&to=$($after.taskId)"
+$events = @($changes | ForEach-Object { "$($_.model) $($_.kind)" })
+if (($events -join ',') -ne 'text-large added,text-legacy removed,text-small priceChanged') {
+    throw "Unexpected catalogue changes: $events"
+}
+$variable = @{ taskId = [guid]::NewGuid().ToString(); observedAt = $now.AddSeconds(1).ToString('o'); snapshot = 'variable' }
+Invoke-RestMethod -Method Post -Uri "$IngestionUrl/api/v1/fixture-tasks" -ContentType 'application/json' -Body ($variable | ConvertTo-Json) | Out-Null
+$deadline = [DateTimeOffset]::UtcNow.AddSeconds(25)
+do {
+    $latest = Invoke-RestMethod "$AnalyticsUrl/api/v1/services/demo-ai/history?limit=200"
+    if ($latest.taskId -contains $variable.taskId) { break }
+    Start-Sleep -Milliseconds 300
+} while ([DateTimeOffset]::UtcNow -lt $deadline)
+$changes = Invoke-RestMethod "${diffUrl}?from=$($after.taskId)&to=$($variable.taskId)"
+$events = @($changes | ForEach-Object { "$($_.model) $($_.direction) $($_.kind)" })
+if (($events -join ',') -ne 'text-small input priceUnavailable,text-small output priceAvailable' -or $changes[1].after.outputPricePerMillionTokens -ne 1000) {
+    throw "Unexpected variable price comparison: $events"
+}
+Write-Output 'Comparison passed: membership, price change, unavailable input and new output price.'
