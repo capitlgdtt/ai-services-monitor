@@ -8,8 +8,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.error import URLError
 
-INGEST = os.getenv("INGESTION_URL", "http://localhost:8081")
-REPORT = os.getenv("ANALYTICS_URL", "http://localhost:8083")
+INGEST = os.getenv("INGESTION_URL", "http://127.0.0.1:8081")
+REPORT = os.getenv("ANALYTICS_URL", "http://127.0.0.1:8083")
 SOURCES = ("openrouter", "deepinfra", "models-dev", "huggingface", "veselo")
 
 def request(url, post=False, timeout=100):
