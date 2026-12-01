@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import time
 import urllib.request
 from urllib.parse import urlparse
 import zipfile
@@ -65,9 +66,15 @@ def restore():
     print("Restored checkpoint from", selected["name"])
 
 def prune(current):
-    records = [row for row in artifacts() if not row["expired"]]
-    if not any(row["name"] == current for row in records):
-        raise RuntimeError("Current checkpoint is missing. Previous checkpoints retained.")
+    for attempt in range(4):
+        records = [row for row in artifacts() if not row["expired"]]
+        if any(row["name"] == current for row in records):
+            break
+        if attempt < 3:
+            time.sleep(5)
+    else:
+        print("::warning::New checkpoint is not yet visible in the artifact index; previous checkpoints retained.")
+        return
     for row in records[2:]:
         with api(f"/actions/artifacts/{row['id']}", "DELETE"):
             pass
