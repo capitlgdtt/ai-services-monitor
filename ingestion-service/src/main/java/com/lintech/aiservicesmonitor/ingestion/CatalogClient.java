@@ -39,7 +39,7 @@ class CatalogClient {
                 .limitForPeriod(1).limitRefreshPeriod(Duration.ofSeconds(15)).timeoutDuration(Duration.ZERO).build());
     }
 
-    PriceCatalog fetch(URI models, Function<String, PriceCatalog> parser) {
+    <T> T fetch(URI models, Function<String, T> parser) {
         if (!limiter.acquirePermission()) {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Collection is rate limited");
         }
@@ -65,14 +65,29 @@ class CatalogClient {
 
     private String get(URI uri, boolean robots) throws Exception {
         return retry.executeCallable(() -> {
-            var request = HttpRequest.newBuilder(uri).header("User-Agent", AGENT)
-                    .timeout(Duration.ofSeconds(15)).GET().build();
-            var response = client.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            int status = response.statusCode();
-            if (status == 200) return response.body();
-            if (robots && status == 404) return "";
-            if (status >= 500) throw new IOException("Upstream HTTP " + status);
-            throw new IllegalStateException("Upstream HTTP " + status);
+            URI target = uri;
+            for (int redirects = 0; redirects <= 4; redirects++) {
+                var request = HttpRequest.newBuilder(target).header("User-Agent", AGENT)
+                        .timeout(Duration.ofSeconds(15)).GET().build();
+                var response = client.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                int status = response.statusCode();
+                if (status == 200) {
+                    if (robots && response.headers().firstValue("content-type").orElse("").startsWith("text/html")) return "";
+                    return response.body();
+                }
+                if (robots && java.util.Set.of(301,302,303,307,308).contains(status)) {
+                    URI next = target.resolve(response.headers().firstValue("location").orElseThrow());
+                    if (!uri.getScheme().equals(next.getScheme()) || !uri.getAuthority().equals(next.getAuthority())) {
+                        throw new IllegalStateException("Cross-origin robots redirect");
+                    }
+                    target = next;
+                    continue;
+                }
+                if (robots && status == 404) return "";
+                if (status >= 500) throw new IOException("Upstream HTTP " + status);
+                throw new IllegalStateException("Upstream HTTP " + status);
+            }
+            throw new IllegalStateException("Too many robots redirects");
         });
     }
 }
