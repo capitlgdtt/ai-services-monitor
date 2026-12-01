@@ -1,0 +1,47 @@
+// Windows acceptance check. Run from the repository root with Node 22+ and Microsoft Edge.
+import {spawn} from 'node:child_process';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+
+const base = process.env.ANALYTICS_URL || 'http://localhost:8083';
+const folder = path.resolve('build/dashboard-check');
+await fs.mkdir(folder,{recursive:true});
+const profile = await fs.mkdtemp(path.join(folder,'edge-'));
+const edge = process.env.EDGE_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
+const browser = spawn(edge,['--headless=new','--disable-gpu','--no-first-run','--disable-extensions',
+    '--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],{windowsHide:true,stdio:'ignore'});
+let socket;
+async function until(fn, timeout=30000) {
+    const end=Date.now()+timeout;
+    while(Date.now()<end){const result=await fn();if(result)return result;await delay(200);}
+    throw Error('Timed out waiting for '+fn.toString().slice(0,120));
+}
+try {
+    const port=await until(async()=>{try{return (await fs.readFile(path.join(profile,'DevToolsActivePort'),'utf8')).split(/\r?\n/)[0];}catch{return false;}});
+    const tabs=await (await fetch('http://127.0.0.1:'+port+'/json/list')).json();
+    socket=new WebSocket(tabs.find(t=>t.type==='page').webSocketDebuggerUrl);
+    await new Promise((ok,fail)=>{socket.onopen=ok;socket.onerror=fail;});
+    let id=0;const pending=new Map();
+    socket.onmessage=({data})=>{const m=JSON.parse(data),cb=pending.get(m.id);if(cb){pending.delete(m.id);if(m.error)cb.fail(Error(m.error.message));else cb.ok(m.result);}};
+    const rpc=(method,params={})=>new Promise((ok,fail)=>{const n=++id;pending.set(n,{ok,fail});socket.send(JSON.stringify({id:n,method,params}));});
+    const evaluate=async(expression)=>{const r=await rpc('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.text);return r.result.value;};
+    await rpc('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:profile});
+    await rpc('Page.navigate',{url:base});
+    await until(()=>evaluate("document.querySelector('#model')?.options.length>0"));
+    await evaluate("document.querySelector('#model').value='moonshotai/kimi-k2.6'; document.querySelector('#model').dispatchEvent(new Event('change'))");
+    await until(()=>evaluate("!document.querySelector('#csv').disabled && [...document.querySelectorAll('#rows tr')].some(r=>r.cells[2].textContent==='moonshotai/kimi-k2.6')"));
+    await evaluate("document.querySelector('#currency').value='RUB';document.querySelector('#currency').dispatchEvent(new Event('change'))");
+    await until(()=>evaluate("!document.querySelector('#csv').disabled && document.querySelector('#status').textContent.includes('RUB/USD')"));
+    const count=await evaluate("document.querySelectorAll('#rows tr').length");
+    for(const format of ['csv','json']){
+        await evaluate("document.querySelector('#"+format+"').click()");
+        const bytes=await until(async()=>{try{return await fs.readFile(path.join(profile,'observations.'+format),'utf8');}catch{return false;}});
+        const exported=format==='json'?JSON.parse(bytes).length:bytes.trimEnd().split(/\r?\n/).length-1;
+        if(exported!==count)throw Error(format+' row count mismatch');
+    }
+    const screenshot=await rpc('Page.captureScreenshot',{format:'png'});
+    await fs.writeFile(path.join(folder,'dashboard.png'),Buffer.from(screenshot.data,'base64'));
+    console.log('Dashboard filters, RUB valuation and both downloads passed. Rows: '+count);
+    await rpc('Browser.close');
+} finally { socket?.close(); browser.kill(); }

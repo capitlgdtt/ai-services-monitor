@@ -146,8 +146,490 @@ paths:
                         right: {$ref: '#/components/schemas/Model'}
         '400': {description: Invalid cutoff or service pair}
         '404': {description: One of the snapshots is missing for the requested time}
+  /api/v1/sources/models-dev/collect:
+    post:
+      summary: Collect published tariffs from models-dev
+      parameters:
+      - name: taskId
+        in: query
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '202':
+          description: Published to Kafka
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CollectionReceipt'
+        '400':
+          description: Invalid parameters
+        '429':
+          description: Rate limit exceeded
+        '503':
+          description: Source or broker unavailable
+    servers:
+    - url: http://localhost:8081
+  /api/v1/sources/veselo/collect:
+    post:
+      summary: Collect published tariffs from veselo
+      parameters:
+      - name: taskId
+        in: query
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '202':
+          description: Published to Kafka
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollectionReceipt'
+        '400':
+          description: Invalid parameters
+        '429':
+          description: Rate limit exceeded
+        '503':
+          description: Source or broker unavailable
+    servers:
+    - url: http://localhost:8081
+  /api/v1/sources/huggingface/collect:
+    post:
+      summary: Collect published tariffs from huggingface
+      parameters:
+      - name: taskId
+        in: query
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '202':
+          description: Published to Kafka
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollectionReceipt'
+        '400':
+          description: Invalid parameters
+        '429':
+          description: Rate limit exceeded
+        '503':
+          description: Source or broker unavailable
+    servers:
+    - url: http://localhost:8081
+  /api/v1/market/services:
+    get:
+      summary: Services with stored observations
+      parameters: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+        '400':
+          description: Invalid parameters
+  /api/v1/market/models:
+    get:
+      summary: Observed model IDs during an inclusive UTC date range
+      parameters:
+      - name: left
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: right
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: from
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+        '400':
+          description: Invalid parameters
+  /api/v1/market/series:
+    get:
+      summary: Token prices and model membership
+      parameters:
+      - name: left
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: right
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: from
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+      - name: model
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MarketPoint'
+        '400':
+          description: Invalid parameters
+  /api/v1/market/series.csv:
+    get:
+      summary: Download observation rows as CSV
+      parameters:
+      - name: left
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: right
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: from
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+      - name: model
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Successful response
+          content:
+            text/csv:
+              schema:
+                type: string
+        '400':
+          description: Invalid parameters
+  /api/v1/market/tariffs:
+    get:
+      summary: Non-token tariffs in their published units
+      parameters:
+      - name: left
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: right
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: from
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PublishedTariff'
+        '400':
+          description: Invalid parameters
+  /api/v1/market/fx:
+    get:
+      summary: Official USD/RUB rate on a valuation date
+      parameters:
+      - name: date
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExchangeQuote'
+        '400':
+          description: Invalid parameters
+  /api/v1/market/valued-series:
+    get:
+      summary: Value all observations at the rate on the last day of the period
+      parameters:
+      - name: left
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: right
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: from
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+      - name: model
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: currency
+        in: query
+        required: true
+        schema:
+          type: string
+          enum:
+          - USD
+          - RUB
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  quote:
+                    $ref: '#/components/schemas/ExchangeQuote'
+                  rows:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MarketPoint'
+        '400':
+          description: Invalid parameters
+  /api/v1/insights/classification:
+    post:
+      summary: Classify a sample of up to eight descriptions
+      parameters:
+      - name: snapshot
+        in: query
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  snapshot:
+                    type: string
+                    format: uuid
+                  sampleCategory:
+                    type: string
+                  llm:
+                    type: string
+                  evidence:
+                    type: array
+                    items:
+                      type: object
+        '400':
+          description: Invalid parameters
+        '503':
+          description: Model unavailable or invalid response
+        '422':
+          description: No descriptions in snapshot
+  /api/v1/insights/summary:
+    post:
+      summary: Generate an evidence-linked summary of changes
+      parameters:
+      - name: service
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: from
+        in: query
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: to
+        in: query
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  service:
+                    type: string
+                  from:
+                    type: string
+                    format: uuid
+                  to:
+                    type: string
+                    format: uuid
+                  summary:
+                    type: string
+                  eventCounts:
+                    type: object
+                  engine:
+                    type: string
+                  evidence:
+                    type: string
+        '400':
+          description: Invalid parameters
+        '503':
+          description: Model unavailable or invalid response
 components:
   schemas:
+    MarketPoint:
+      type: object
+      properties:
+        taskId:
+          type: string
+          format: uuid
+        observedAt:
+          type: string
+          format: date-time
+        service:
+          type: string
+        source:
+          type: string
+        model:
+          type: string
+        membership:
+          type: string
+          enum:
+          - present
+          - unknown
+          - absent
+        currency:
+          type: string
+          nullable: true
+        input:
+          type: number
+          nullable: true
+        output:
+          type: number
+          nullable: true
+    PublishedTariff:
+      type: object
+      properties:
+        taskId:
+          type: string
+          format: uuid
+        observedAt:
+          type: string
+          format: date-time
+        service:
+          type: string
+        source:
+          type: string
+        item:
+          type: string
+        unit:
+          type: string
+        currency:
+          type: string
+        amount:
+          type: number
+          nullable: true
+    ExchangeQuote:
+      type: object
+      properties:
+        date:
+          type: string
+          format: date
+        effectiveDate:
+          type: string
+          format: date
+        rubPerUsd:
+          type: number
+          nullable: true
+        source:
+          type: string
+    CollectionReceipt:
+      type: object
+      properties:
+        taskId:
+          type: string
+          format: uuid
+        pricedModels:
+          type: integer
+        modelsWithoutFixedInputPrice:
+          type: integer
     SnapshotRef:
       type: object
       properties:

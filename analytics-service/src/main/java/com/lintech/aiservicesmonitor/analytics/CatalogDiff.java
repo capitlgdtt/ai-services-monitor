@@ -30,7 +30,8 @@ final class CatalogDiff {
             } else {
                 comparePrice(changes, "input", before, after, before.pricePerMillionTokens(), after.pricePerMillionTokens());
                 // Older observations captured only input prices.
-                if (from.completeCatalog() && to.completeCatalog()) {
+                if ((from.completeCatalog() || before.outputPricePerMillionTokens() != null)
+                        && (to.completeCatalog() || after.outputPricePerMillionTokens() != null)) {
                     comparePrice(changes, "output", before, after, before.outputPricePerMillionTokens(), after.outputPricePerMillionTokens());
                 }
             }

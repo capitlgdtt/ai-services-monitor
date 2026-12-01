@@ -1,4 +1,8 @@
 dependencies {
+    implementation 'org.webjars:swagger-ui:5.21.0'
+    implementation 'org.jsoup:jsoup:1.18.3'
+    testImplementation 'org.wiremock:wiremock-standalone:3.13.1'
+    implementation 'org.springframework.boot:spring-boot-starter-data-redis'
     implementation 'org.springframework.boot:spring-boot-starter-jdbc'
     runtimeOnly 'org.postgresql:postgresql'
 }
