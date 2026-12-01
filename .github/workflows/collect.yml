@@ -1,0 +1,122 @@
+name: Collect market observations
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 */6 * * *'
+
+concurrency:
+  group: market-history
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    permissions:
+      contents: read
+      actions: write
+    env:
+      COMPOSE_FILE: compose.yaml:compose.actions.yaml
+      COMPOSE_PROFILES: apps
+      MONITOR_COLLECTION_ON_STARTUP: 'false'
+      MONITOR_COLLECTION_CRON: '-'
+      MONITOR_LLM_AUTO_CLASSIFY: 'false'
+      GH_TOKEN: ${{ github.token }}
+      STATE_ARTIFACT: monitor-history-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Restore accumulated history
+        run: python scripts/actions_state.py restore
+      - name: Build services
+        run: |
+          chmod +x gradlew
+          ./gradlew :ingestion-service:bootJar :processing-service:bootJar :analytics-service:bootJar --console=plain
+      - name: Start infrastructure
+        run: |
+          docker compose up -d --wait postgres kafka redis
+          if test -f build/runner-state/history.dump; then
+            docker compose exec -T postgres pg_restore -U monitor -d monitor --no-owner --no-acl --exit-on-error < build/runner-state/history.dump
+          fi
+          docker compose up -d --build --wait processing
+      - name: Seed the first run from existing real observations
+        run: |
+          if ! test -f build/runner-state/history.dump; then
+            python scripts/seed_history.py
+          fi
+      - name: Start collector and reports
+        run: docker compose up -d --build analytics ingestion
+      - name: Collect and verify database writes
+        run: python scripts/collect_once.py
+      - name: Save accumulated state and generate dashboard
+        run: |
+          mkdir -p build/runner-state
+          docker compose exec -T postgres pg_dump -U monitor -d monitor -Fc --no-owner --no-acl > build/runner-state/history.dump
+          cd build/runner-state
+          sha256sum history.dump > history.sha256
+          cd ../..
+          python scripts/export_dataset.py build/pages-dataset
+          python scripts/build_pages.py build/pages-dataset build/pages
+      - name: Persist checkpoint
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.STATE_ARTIFACT }}
+          path: |
+            build/runner-state/history.dump
+            build/runner-state/history.sha256
+          retention-days: 90
+          if-no-files-found: error
+      - name: Keep two durable checkpoints
+        run: python scripts/actions_state.py prune --current "$STATE_ARTIFACT"
+      - name: Publish Pages artifact
+        if: vars.MONITOR_PAGES_ENABLED == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/pages
+          retention-days: 1
+      - name: Record source outcomes
+        if: always()
+        run: |
+          if test -f build/collection-result.json; then
+            python - <<'PY'
+          import json, os
+          from pathlib import Path
+          result=json.loads(Path("build/collection-result.json").read_text())
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as out:
+              out.write("## Source outcomes\n\n")
+              for row in result["sources"]:
+                  out.write("- "+row["source"]+": "+row["status"]+"\n")
+                  if row["status"]!="persisted":
+                      print("::warning::Collection failed for "+row["source"])
+          PY
+          fi
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs --tail 60
+      - name: Stop ephemeral containers
+        if: always()
+        run: docker compose down
+
+  pages:
+    if: vars.MONITOR_PAGES_ENABLED == 'true'
+    needs: collect
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy static dashboard
+        id: deployment
+        uses: actions/deploy-pages@v4

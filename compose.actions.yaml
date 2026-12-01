@@ -1,0 +1,21 @@
+# Ephemeral runners use internal Docker networking for the stateful services.
+services:
+  postgres:
+    ports: !reset []
+  kafka:
+    ports: !reset []
+  redis:
+    ports: !reset []
+  processing:
+    ports: !reset []
+  ingestion:
+    ports: !override ["127.0.0.1:${COLLECT_PORT:-8081}:8081"]
+    environment:
+      MONITOR_COLLECTION_CRON: "-"
+      MONITOR_COLLECTION_ON_STARTUP: "false"
+      JAVA_TOOL_OPTIONS: "-Xmx384m"
+  analytics:
+    ports: !override ["127.0.0.1:${REPORT_PORT:-8083}:8083"]
+    environment:
+      MONITOR_LLM_AUTO_CLASSIFY: "false"
+      JAVA_TOOL_OPTIONS: "-Xmx384m"
