@@ -35,15 +35,25 @@ class ObservationStore {
         for (var model : task.models()) {
             var price = PriceNormalizer.normalize(model);
             database.createNativeQuery("""
-                    INSERT INTO observation_model (task_id, model, currency, price_per_million_tokens, output_price_per_million_tokens)
-                    VALUES (:id, :model, :currency, :amount, :output)
+                    INSERT INTO observation_model (task_id, model, currency, price_per_million_tokens, output_price_per_million_tokens, description)
+                    VALUES (:id, :model, :currency, :amount, :output, :description)
                     """)
                     .setParameter("id", task.taskId())
                     .setParameter("model", price.model())
                     .setParameter("currency", price.currency())
                     .setParameter("amount", price.pricePerMillionTokens())
                     .setParameter("output", price.outputPricePerMillionTokens())
+                    .setParameter("description", model.description())
                     .executeUpdate();
+        }
+        if (task.tariffs() == null) return;
+        for (var tariff : task.tariffs()) {
+            database.createNativeQuery("""
+                    INSERT INTO observation_tariff(task_id,item,unit,currency,amount)
+                    VALUES (:id,:item,:unit,:currency,:amount)
+                    """).setParameter("id", task.taskId()).setParameter("item", tariff.item())
+                    .setParameter("unit", tariff.unit()).setParameter("currency", tariff.currency())
+                    .setParameter("amount", tariff.amount()).executeUpdate();
         }
     }
 }
