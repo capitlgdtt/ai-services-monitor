@@ -1,0 +1,5 @@
+**
+!*-service/
+!*-service/build/
+!*-service/build/libs/
+!*-service/build/libs/*-SNAPSHOT.jar
