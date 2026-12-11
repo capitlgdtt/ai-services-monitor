@@ -61,11 +61,15 @@ try {
             product: r.cells[0].textContent,
             registration: r.cells[1].querySelector('a')?.href,
             payment: r.cells[2].querySelector('a')?.href,
+            paymentText: r.cells[2].textContent,
             date: r.cells[3].textContent
         }))`);
         const openai = regional.find(row => row.product === 'OpenAI API');
-        const deepinfra = regional.find(row => row.product === 'deepinfra');
-        if (!openai?.registration || !openai.payment || !openai.date || !deepinfra || deepinfra.payment) {
+        const deepinfra = regional.find(row => row.product === 'DeepInfra');
+        const veselo = regional.find(row => row.product === 'Весело API');
+        if (regional.length !== 12 || !regional.every(row => row.registration && row.payment && row.date)
+                || !openai.paymentText.includes('не поддерживается') || !deepinfra.paymentText.includes('не подтверждена')
+                || !veselo.paymentText.includes('СБП')) {
             throw Error('Regional access should show documented restrictions and leave unknown payment unconfirmed');
         }
         await until(() => evaluate("document.querySelector('#fees').textContent.includes('за минуту входного аудио')"));
