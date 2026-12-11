@@ -37,14 +37,17 @@ def build(dataset, output):
     output.mkdir(parents=True, exist_ok=True)
     rows = json.loads((dataset / "observations.json").read_text(encoding="utf-8"))
     by_service = defaultdict(list)
-    model_dates = defaultdict(set)
+    model_dates = defaultdict(lambda: defaultdict(set))
     for row in rows:
         row["observed_at"] = datetime.fromisoformat(row["observed_at"]).astimezone(timezone.utc).isoformat()
         by_service[row["service"]].append(row)
         if row["record_type"] == "model":
-            model_dates[row["item"]].add(row["observed_at"][:10])
+            model_dates[row["service"]][row["item"]].add(row["observed_at"][:10])
     files = {service: write_data(output, records) for service, records in by_service.items()}
-    catalogue = write_data(output, {name: sorted(dates) for name, dates in sorted(model_dates.items())})
+    catalogue = write_data(output, {
+        service: {name: sorted(dates) for name, dates in sorted(models.items())}
+        for service, models in sorted(model_dates.items())
+    })
     rates = query("SELECT coalesce(json_agg(json_build_object('date',requested_date,"
                   "'effectiveDate',effective_date,'rubPerUsd',rub_per_usd,'source',source)), '[]') FROM usd_rub_rate")
     classifications = query("SELECT coalesce(json_agg(payload), '[]') FROM snapshot_classification")
@@ -91,7 +94,7 @@ def build(dataset, output):
     js = "import {renderFreshness} from './pages-freshness.js';\n" + js
     js = js.replace("let maxGapMs = DEFAULT_GAP_MS;", "const maxGapMs = manifest.freshness.maxAgeSeconds * 1000;")
     js += "\nrenderFreshness(manifest);\nsetInterval(() => renderFreshness(manifest), 60_000);\n"
-    for path in (static / "comparison.js", static / "regional-access.js",
+    for path in (static / "comparison.js", static / "model-catalogue.js", static / "regional-access.js",
                  Path("scripts/pages-client.js"), Path("scripts/pages-freshness.js")):
         content = path.read_text(encoding="utf-8")
         if path.name == "pages-client.js":

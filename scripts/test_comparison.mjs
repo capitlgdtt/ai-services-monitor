@@ -44,3 +44,19 @@ test('model search matches mixed case and all query terms across the catalogue',
     assert.deepEqual(filterModels([...models, 'moonshotai/kimi-k2.6'], 'kimi-2.6'), ['moonshotai/kimi-k2.6']);
     assert.deepEqual(filterModels(models, '   '), models);
 });
+
+test('catalogue links a developer ID only to the same qualified model', async () => {
+    const {groupModels} = await import('../analytics-service/src/main/resources/static/model-catalogue.js');
+    const groups = groupModels([
+        {service: 'anthropic', model: 'claude-fable-5'},
+        {service: 'openrouter', model: 'anthropic/claude-fable-5'},
+        {service: 'openrouter', model: 'anthropic/claude-fable-5:batch'},
+        {service: 'openrouter', model: 'other/claude-fable-5'},
+        {service: 'deepinfra', model: 'claude-fable-5'},
+        {service: 'anthropic', model: 'claude-fable-5-1'}
+    ]);
+    assert.deepEqual([...groups.get('anthropic/claude-fable-5')], [
+        ['anthropic', 'claude-fable-5'], ['openrouter', 'anthropic/claude-fable-5']
+    ]);
+    assert.equal(groups.size, 5);
+});

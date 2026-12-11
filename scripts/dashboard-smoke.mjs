@@ -144,5 +144,24 @@ try {
         throw Error('Models disappeared after removing all services');
     }
     console.log('Empty selection, model search, RUB valuation and both downloads passed. Rows: '+count);
+    if (process.env.DASHBOARD_CHECK_CATALOGUE === '1') {
+        await search('claude-falbe-5');
+        if (await evaluate("document.querySelector('#model').value") !== 'anthropic/claude-fable-5') {
+            throw Error('Claude Fable aliases were not grouped');
+        }
+        const matches = await evaluate("[...document.querySelectorAll('#model-services button')].map(button => button.dataset.service)");
+        if (!matches.includes('anthropic') || !matches.includes('openrouter')) throw Error('Matching services were not discovered');
+        await evaluate("document.querySelector('#add-matching-services').click()");
+        await until(() => evaluate(`{
+            const ids = [...document.querySelectorAll('#rows tr')].map(row => row.cells[1].textContent + ':' + row.cells[2].textContent);
+            ids.includes('anthropic:claude-fable-5') && ids.includes('openrouter:anthropic/claude-fable-5');
+        }`));
+        await evaluate("document.querySelector('#catalogue-service').value='anthropic';document.querySelector('#catalogue-service').dispatchEvent(new Event('change'))");
+        const catalogue = await search('');
+        if (!catalogue.includes('anthropic/claude-fable-5') || catalogue.includes('moonshotai/kimi-k2.6')) {
+            throw Error('Service catalogue did not filter the models');
+        }
+        console.log('Claude Fable aliases, comparisons and catalogue browsing passed.');
+    }
     await rpc('Browser.close');
 } finally { socket?.close(); browser.kill(); }

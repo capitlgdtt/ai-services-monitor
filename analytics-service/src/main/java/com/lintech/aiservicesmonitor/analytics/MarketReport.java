@@ -81,6 +81,17 @@ class MarketReport {
                 .query(String.class).list();
     }
 
+    record CatalogueEntry(String service, String model) {}
+
+    @GetMapping("/catalogue")
+    List<CatalogueEntry> catalogue(@RequestParam LocalDate from, @RequestParam LocalDate to) {
+        return db.sql("SELECT DISTINCT o.service, m.model FROM observation o JOIN observation_model m USING(task_id) WHERE "
+                + DATE_FILTER + " ORDER BY o.service, m.model")
+                .params(dateParams(from, to))
+                .query((row, number) -> new CatalogueEntry(row.getString("service"), row.getString("model")))
+                .list();
+    }
+
     record Fee(UUID taskId, Instant observedAt, String service, String source, String item, String unit, String currency, BigDecimal amount) {}
 
     @GetMapping("/tariffs")

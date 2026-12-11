@@ -1,12 +1,13 @@
 import {DEFAULT_GAP_MS, MAX_LINES, MAX_SERVICES, filterModels, latestByService, priceSeries, sortComparison} from './comparison.js';
 
 import {renderRegionalAccess} from './regional-access.js';
+import {groupModels} from './model-catalogue.js';
 
 const el = id => document.getElementById(id);
 const colors = ['#127657', '#ab521c', '#3763a4', '#994d86', '#795d06', '#4d6170'];
 let rows = [], version = 0, quote = null;
 let availableServices = [];
-let catalogue = [];
+let catalogue = new Map();
 let catalogueRequest;
 let selectedServices = [];
 let graphServices = new Set();
@@ -23,22 +24,49 @@ function options(select, items, value, placeholder) {
 }
 
 function modelOptions() {
-    const search = el('model-search').value.trim();
-    const matches = filterModels(catalogue, search);
-    const exact = matches.find(model => model.toLowerCase() === search.toLowerCase());
+    const search = el('model-search').value.trim().toLowerCase().replace(/\bclaude-falbe\b/g, 'claude-fable');
+    const service = el('catalogue-service').value;
+    const models = [...catalogue.keys()].filter(model => !service || catalogue.get(model).has(service)).sort();
+    const matches = filterModels(models, search);
+    const exact = matches.find(model => model === search)
+        ?? matches.find(model => model.slice(model.indexOf('/') + 1) === search);
     const selected = search && matches.length === 1 ? matches[0] : exact ?? el('model').value;
     options(el('model'), matches, selected, matches.length ? 'Выберите модель' : 'Модели не найдены');
     el('model-search-status').textContent = search
-        ? matches.length === 1 ? `Выбрана модель ${matches[0]}`
+        ? selected && matches.includes(selected) ? `Выбрана модель ${selected}`
             : matches.length ? `Найдено моделей: ${matches.length}. Выберите модель в списке.`
                 : 'За выбранный период совпадений нет.'
-        : '';
+        : service ? `Моделей в каталоге сервиса за период: ${models.length}` : '';
+    renderModelAvailability();
+}
+
+function renderModelAvailability() {
+    const model = el('model').value;
+    const entries = [...(catalogue.get(model) ?? [])].sort(([a], [b]) => a.localeCompare(b));
+    el('model-availability').hidden = !entries.length;
+    const list = el('model-services');
+    list.replaceChildren();
+    el('model-service-count').textContent = 'Модель встречалась за выбранный период у ' + entries.length + ' сервисов';
+    for (const [service, original] of entries) {
+        const item = document.createElement('li');
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.service = service;
+        const picked = selectedServices.includes(service);
+        button.textContent = service + (original === model ? '' : ' · ' + original) + (picked ? ' · добавлен' : ' +');
+        button.disabled = picked || selectedServices.length >= MAX_SERVICES;
+        button.onclick = () => addServices([service], true);
+        item.append(button);
+        list.append(item);
+    }
+    el('add-matching-services').disabled = entries.every(([service]) => selectedServices.includes(service))
+        || selectedServices.length >= MAX_SERVICES;
 }
 
 function modelsForPeriod(from, to) {
     const key = from + '/' + to;
     if (catalogueRequest?.key !== key || catalogueRequest.expires <= Date.now()) {
-        const request = {key, expires: Date.now() + 60_000, promise: get('models', {from, to})};
+        const request = {key, expires: Date.now() + 60_000, promise: get('catalogue', {from, to})};
         catalogueRequest = request;
         request.promise.catch(() => { if (catalogueRequest === request) catalogueRequest = undefined; });
     }
@@ -270,7 +298,7 @@ async function refresh(){
  }
  const models = await modelsForPeriod(q.from, q.to);
  if (v !== version) return;
- catalogue = models;
+ catalogue = groupModels(models);
  modelOptions();
  if (!q.services.length) {
      el('status').textContent = availableServices.length ? 'Добавьте сервисы для сравнения.' : 'В базе пока нет наблюдений.';
@@ -278,8 +306,24 @@ async function refresh(){
  }
  const model = el('model').value;
  const currency=el('currency').value;
- const [data,fees]=await Promise.all([model?get(currency?'valued-series':'series',{...q,model,currency}):[],get('tariffs',q)]);
- if(v!==version)return;quote=data.quote??null;rows=quote?data.rows.map(r=>({...r,fxDate:quote.effectiveDate,rubPerUsd:quote.rubPerUsd,fxSource:quote.source})):data;render();el('status').textContent=rows.length?'Наблюдений за период: '+rows.length
+ const requests = new Map();
+ const servicesWithModel = catalogue.get(model);
+ if (model) {
+     for (const service of q.services) {
+         const original = servicesWithModel?.get(service) ?? model;
+         if (!requests.has(original)) requests.set(original, []);
+         requests.get(original).push(service);
+     }
+ }
+ const [series, fees] = await Promise.all([
+     Promise.all([...requests].map(([original, services]) =>
+         get(currency ? 'valued-series' : 'series', {...q, services, model: original, currency}))),
+     get('tariffs', q)
+ ]);
+ const data = currency && series.length
+     ? {quote: series[0].quote, rows: series.flatMap(result => result.rows)}
+     : series.flat();
+ if(v!==version)return;quote=data.quote??null;rows=quote?data.rows.map(r=>({...r,fxDate:quote.effectiveDate,rubPerUsd:quote.rubPerUsd,fxSource:quote.source})):data;rows.sort((a,b)=>Date.parse(a.observedAt)-Date.parse(b.observedAt)||a.taskId.localeCompare(b.taskId));render();el('status').textContent=rows.length?'Наблюдений за период: '+rows.length
      : model?'Нет наблюдений модели за период.':'Выберите модель для сравнения токенных тарифов.';
  if(quote)el('status').textContent+=' · Курс ЦБ на '+quote.effectiveDate+': '+quote.rubPerUsd+' RUB/USD';
  const audioUnits = {
@@ -296,7 +340,7 @@ async function refresh(){
  }catch(e){if(v===version)el('status').textContent=e.message;}
 }
 el('filters').onsubmit = event => event.preventDefault();
-for (const id of ['from', 'to', 'model', 'currency']) el(id).onchange = () => refresh();
+for (const id of ['from', 'to', 'model', 'currency', 'catalogue-service']) el(id).onchange = () => refresh();
 el('model-search').oninput = () => {
     const previous = el('model').value;
     modelOptions();
@@ -311,6 +355,7 @@ el('model-search').onkeydown = event => {
 };
 el('service-choice').onchange = () => addServices([el('service-choice').value], true);
 el('add-all').onclick = () => addServices(availableServices, false);
+el('add-matching-services').onclick = () => addServices([...(catalogue.get(el('model').value)?.keys() ?? [])], true);
 el('direction').onchange = chart;
 window.addEventListener('resize', chart);
 for (const kind of ['csv', 'json']) el(kind).onclick = () => download(kind);
@@ -326,6 +371,8 @@ for (const button of document.querySelectorAll('[data-sort]')) {
 try {
     availableServices = await get('services');
     renderRegionalAccess(el('regional-access'), availableServices);
+    el('catalogue-service').replaceChildren(new Option('Все сервисы', ''),
+        ...availableServices.map(service => new Option(service, service)));
     renderSelection();
     await refresh();
 } catch (error) {

@@ -15,3 +15,6 @@
 #comparison-table td:nth-child(2), #comparison-table td:nth-child(3), #comparison-table td:nth-child(4) { white-space: nowrap; }
 
 #model-search { width: min(230px, 80vw); }
+
+#model-services { display: flex; flex-wrap: wrap; gap: .45rem; list-style: none; padding: 0; }
+#model-availability { margin-bottom: 1rem; }

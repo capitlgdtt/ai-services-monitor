@@ -43,15 +43,12 @@ async function series(q) {
 }
 export async function get(path,q={}) {
     if(path==='services')return Object.keys(manifest.files).sort();
-    if(path==='models') {
-        if (!q.services?.length && manifest.modelCatalogue) {
-            if (q.from > q.to) throw Error('Начало периода должно предшествовать концу.');
-            const catalogue = await loadFile(manifest.modelCatalogue);
-            return Object.keys(catalogue).filter(model => catalogue[model].some(date => date >= q.from && date <= q.to));
-        }
-        const services = q.services?.length ? q.services : Object.keys(manifest.files);
-        const rows=(await Promise.all([...new Set(services)].map(load))).flat();
-        return [...new Set(range(rows,q).filter(r=>r.record_type==='model').map(r=>r.item))].sort();
+    if(path==='catalogue') {
+        if (q.from > q.to) throw Error('Начало периода должно предшествовать концу.');
+        const catalogue = await loadFile(manifest.modelCatalogue);
+        return Object.entries(catalogue).flatMap(([service, models]) =>
+            Object.entries(models).filter(([, dates]) => dates.some(date => date >= q.from && date <= q.to))
+                .map(([model]) => ({service, model})));
     }
     if(path==='tariffs') {
         const rows=(await Promise.all([...new Set(q.services)].map(load))).flat();

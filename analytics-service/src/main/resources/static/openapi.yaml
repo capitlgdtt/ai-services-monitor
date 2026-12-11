@@ -238,6 +238,25 @@ paths:
                   type: string
         '400':
           description: Invalid parameters
+  /api/v1/market/catalogue:
+    get:
+      summary: Services and their original model identifiers observed in the period
+      parameters:
+        - {name: from, in: query, required: true, schema: {type: string, format: date}}
+        - {name: to, in: query, required: true, schema: {type: string, format: date}}
+      responses:
+        '200':
+          description: Distinct service and model pairs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [service, model]
+                  properties:
+                    service: {type: string}
+                    model: {type: string}
   /api/v1/market/models:
     get:
       summary: Observed model IDs during an inclusive UTC date range
