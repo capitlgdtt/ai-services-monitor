@@ -44,11 +44,27 @@ record PriceCatalog(List<ModelPrice> prices, int unpriced, List<Tariff> tariffs)
                             row.path("model_name").asString(), rate.getKey(), "USD", amount));
                 }
             }
+            String modality = row.path("type").asString("");
+            if (modality.equals("automatic-speech-recognition") && kind.equals("input_length")) {
+                addAudioRate(tariffs, row, pricing, "cents_per_input_sec", "audio_input_minute");
+            }
+            if (modality.equals("text-to-music") && kind.equals("output_length")) {
+                addAudioRate(tariffs, row, pricing, "cents_per_output_sec", "audio_output_minute");
+            }
             return new ModelPrice(row.path("model_name").asString(""), "USD",
                     tokens ? dollars(pricing.path("cents_per_input_token")) : null, 1,
                     tokens ? dollars(pricing.path("cents_per_output_token")) : null, row.path("description").asString(null));
         });
         return new PriceCatalog(catalog.prices(), catalog.unpriced(), List.copyOf(tariffs));
+    }
+
+    private static void addAudioRate(List<Tariff> tariffs, JsonNode row, JsonNode pricing,
+                                     String priceField, String unit) {
+        BigDecimal perSecond = dollars(pricing.path(priceField));
+        if (perSecond != null) {
+            tariffs.add(new Tariff(row.path("model_name").asString(), unit, "USD",
+                    perSecond.multiply(BigDecimal.valueOf(60))));
+        }
     }
 
     static PriceCatalog directory(JsonNode provider) {
