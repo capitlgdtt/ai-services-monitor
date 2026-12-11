@@ -65,8 +65,8 @@ def build(dataset, output):
     revision = hashlib.sha256(manifest_data).hexdigest()[:16]
     static = Path("analytics-service/src/main/resources/static")
     html = (static / "index.html").read_text(encoding="utf-8")
-    health = """<section aria-labelledby="freshness-heading">
-<h2 id="freshness-heading">Свежесть данных</h2>
+    health = """<details class="freshness-panel" aria-labelledby="freshness-heading">
+<summary id="freshness-heading">Свежесть данных</summary>
 <p id="published" role="status"></p>
 <div class="scroll"><table>
 <thead><tr><th>Источник</th><th>Последние данные</th><th>Возраст</th><th>Свежесть</th><th>Последняя попытка</th></tr></thead>
@@ -78,7 +78,7 @@ def build(dataset, output):
 <thead><tr><th>Окно</th><th>Запуск</th><th>Результат</th><th>Завершён</th></tr></thead>
 <tbody id="collection-journal"></tbody>
 </table></div></details>
-</section>
+</details>
 """
     html = html.replace('<form id="filters">', health + '<form id="filters">')
     html = html.replace('Классифицировать</button>', 'Сохранённая классификация</button>')
@@ -104,7 +104,8 @@ def build(dataset, output):
     entry = write_asset(output, "market.js", js)
     css = (static / "market.css").read_text(encoding="utf-8")
     css += """
-section[aria-labelledby="freshness-heading"] { margin: 0 0 20px; }
+.freshness-panel { margin: 0 0 20px; }
+.freshness-panel > summary { cursor: pointer; font-weight: 600; }
 .health-stale { color: #974111; font-weight: 600; }
 .health-fresh { color: #12634d; font-weight: 600; }
 .collection-details { margin-top: 12px; }

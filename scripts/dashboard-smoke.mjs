@@ -53,6 +53,11 @@ try {
         if(sources.length!==5 || !sources.includes('Models.dev'))throw Error('Missing source freshness rows');
         const journal=await evaluate("document.querySelectorAll('#collection-journal tr').length");
         if(!journal)throw Error('Missing collection journal');
+        if (await evaluate("document.querySelector('.freshness-panel').open")) throw Error('Freshness starts expanded');
+        await evaluate("document.querySelector('#freshness-heading').click()");
+        if (!await evaluate("document.querySelector('.freshness-panel').open")) throw Error('Freshness could not be expanded');
+        await evaluate("document.querySelector('#freshness-heading').click()");
+        if (await evaluate("document.querySelector('.freshness-panel').open")) throw Error('Freshness could not be collapsed');
     }
     await addService('openrouter');
     await addService('deepinfra');
