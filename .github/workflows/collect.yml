@@ -2,8 +2,14 @@ name: Collect market observations
 
 on:
   workflow_dispatch:
+    inputs:
+      recovery:
+        description: Check current window and collect only when overdue or incomplete
+        type: boolean
+        default: false
   schedule:
     - cron: '17 */6 * * *'
+    - cron: '47 * * * *'
 
 concurrency:
   group: market-history
@@ -16,6 +22,8 @@ jobs:
   collect:
     runs-on: ubuntu-latest
     timeout-minutes: 18
+    outputs:
+      publish: ${{ steps.pages_artifact.outcome == 'success' }}
     permissions:
       contents: read
       actions: write
@@ -26,21 +34,29 @@ jobs:
       MONITOR_COLLECTION_CRON: '-'
       MONITOR_LLM_AUTO_CLASSIFY: 'false'
       GH_TOKEN: ${{ github.token }}
+      COLLECTION_MODE: ${{ (inputs.recovery || github.event.schedule == '47 * * * *') && 'recovery' || github.event_name == 'schedule' && 'primary' || 'manual' }}
       STATE_ARTIFACT: monitor-history-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
+      - name: Restore accumulated history
+        run: python scripts/actions_state.py restore
+      - name: Check collection window
+        id: plan
+        run: python scripts/plan_collection.py
       - uses: actions/setup-java@v4
+        if: steps.plan.outputs.collect == 'true'
         with:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Restore accumulated history
-        run: python scripts/actions_state.py restore
+        if: steps.plan.outputs.collect == 'true'
       - name: Build services
+        if: steps.plan.outputs.collect == 'true'
         run: |
           chmod +x gradlew
           ./gradlew :ingestion-service:bootJar :processing-service:bootJar :analytics-service:bootJar --console=plain
       - name: Start infrastructure
+        if: steps.plan.outputs.collect == 'true'
         run: |
           docker compose up -d --wait postgres kafka redis
           if test -f build/runner-state/history.dump; then
@@ -48,36 +64,49 @@ jobs:
           fi
           docker compose up -d --build --wait processing
       - name: Seed the first run from existing real observations
+        if: steps.plan.outputs.collect == 'true'
         run: |
           if ! test -f build/runner-state/history.dump; then
             python scripts/seed_history.py
           fi
       - name: Start collector and reports
+        if: steps.plan.outputs.collect == 'true'
         run: docker compose up -d --build analytics ingestion
       - name: Collect and verify database writes
+        if: steps.plan.outputs.collect == 'true'
+        env:
+          COLLECTION_SLOT: ${{ steps.plan.outputs.slot }}
         run: python scripts/collect_once.py
       - name: Save accumulated state and generate dashboard
+        if: steps.plan.outputs.collect == 'true'
         run: |
           mkdir -p build/runner-state
           docker compose exec -T postgres pg_dump -U monitor -d monitor -Fc --no-owner --no-acl > build/runner-state/history.dump
+          cp build/collection-result.json build/runner-state/collection-state.json
           cd build/runner-state
           sha256sum history.dump > history.sha256
+          sha256sum collection-state.json > collection-state.sha256
           cd ../..
           python scripts/export_dataset.py build/pages-dataset
           python scripts/build_pages.py build/pages-dataset build/pages
       - name: Persist checkpoint
+        if: steps.plan.outputs.collect == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.STATE_ARTIFACT }}
           path: |
             build/runner-state/history.dump
             build/runner-state/history.sha256
+            build/runner-state/collection-state.json
+            build/runner-state/collection-state.sha256
           retention-days: 90
           if-no-files-found: error
       - name: Keep two durable checkpoints
+        if: steps.plan.outputs.collect == 'true'
         run: python scripts/actions_state.py prune --current "$STATE_ARTIFACT"
       - name: Publish Pages artifact
-        if: vars.MONITOR_PAGES_ENABLED == 'true'
+        id: pages_artifact
+        if: steps.plan.outputs.collect == 'true' && vars.MONITOR_PAGES_ENABLED == 'true'
         uses: actions/upload-pages-artifact@v3
         with:
           path: build/pages
@@ -91,7 +120,7 @@ jobs:
           from pathlib import Path
           result=json.loads(Path("build/collection-result.json").read_text())
           with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as out:
-              out.write("## Source outcomes\n\n")
+              out.write("## Source outcomes ("+result["status"]+")\n\n")
               for row in result["sources"]:
                   out.write("- "+row["source"]+": "+row["status"]+"\n")
                   if row["status"]!="persisted":
@@ -102,11 +131,11 @@ jobs:
         if: failure()
         run: docker compose logs --tail 60
       - name: Stop ephemeral containers
-        if: always()
+        if: always() && steps.plan.outputs.collect == 'true'
         run: docker compose down
 
   pages:
-    if: vars.MONITOR_PAGES_ENABLED == 'true'
+    if: needs.collect.outputs.publish == 'true'
     needs: collect
     runs-on: ubuntu-latest
     timeout-minutes: 5

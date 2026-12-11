@@ -29,6 +29,12 @@ try {
     await rpc('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:profile});
     await rpc('Page.navigate',{url:base});
     await until(()=>evaluate("document.querySelector('#model')?.options.length>0"));
+    if(process.env.DASHBOARD_CHECK_FRESHNESS==='1'){
+        const sources=await evaluate("[...document.querySelectorAll('#source-freshness tr')].map(r=>r.cells[0].textContent)");
+        if(sources.length!==5 || !sources.includes('Models.dev'))throw Error('Missing source freshness rows');
+        const journal=await evaluate("document.querySelectorAll('#collection-journal tr').length");
+        if(!journal)throw Error('Missing collection journal');
+    }
     await evaluate("document.querySelector('#model').value='moonshotai/kimi-k2.6'; document.querySelector('#model').dispatchEvent(new Event('change'))");
     await until(()=>evaluate("!document.querySelector('#csv').disabled && [...document.querySelectorAll('#rows tr')].some(r=>r.cells[2].textContent==='moonshotai/kimi-k2.6')"));
     await evaluate("document.querySelector('#currency').value='RUB';document.querySelector('#currency').dispatchEvent(new Event('change'))");

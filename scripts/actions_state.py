@@ -58,11 +58,20 @@ def restore():
     with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
         checkpoint = bundle.read("history.dump")
         checksum = bundle.read("history.sha256").decode().split()[0]
+        manifest = bundle.read("collection-state.json") if "collection-state.json" in bundle.namelist() else None
+        if manifest is not None:
+            state_checksum = bundle.read("collection-state.sha256").decode().split()[0]
+            if hashlib.sha256(manifest).hexdigest() != state_checksum:
+                raise RuntimeError("Collection state checksum mismatch")
     if hashlib.sha256(checkpoint).hexdigest() != checksum:
         raise RuntimeError("Checkpoint checksum mismatch")
     dest = Path("build/runner-state")
     dest.mkdir(parents=True, exist_ok=True)
     (dest / "history.dump").write_bytes(checkpoint)
+    if manifest is not None:
+        (dest / "collection-state.json").write_bytes(manifest)
+    if run := selected.get("workflow_run"):
+        (dest / "restored-run-id").write_text(str(run["id"]), encoding="utf-8")
     print("Restored checkpoint from", selected["name"])
 
 def prune(current):

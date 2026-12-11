@@ -24,7 +24,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - run: chmod +x gradlew && ./gradlew build --console=plain
       - name: Check checkpoint retention
-        run: python scripts/test_actions_state.py
+        run: python -m unittest discover -s scripts -p 'test_*.py'
       - name: Store test reports
         if: always()
         uses: actions/upload-artifact@v4
