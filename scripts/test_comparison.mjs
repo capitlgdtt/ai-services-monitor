@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFAULT_GAP_MS, latestByService, priceSegments, sortComparison}
+import {DEFAULT_GAP_MS, filterModels, latestByService, priceSegments, sortComparison}
     from '../analytics-service/src/main/resources/static/comparison.js';
 
 const row = (observedAt, input, overrides = {}) => ({
@@ -10,10 +10,10 @@ const row = (observedAt, input, overrides = {}) => ({
 test('missing observations and unknown prices break a line, but zero is plotted', () => {
     const data = [
         row('2026-12-11T00:00:00Z', 1),
-        row('2026-12-11T06:30:00Z', 0),
-        row('2026-12-11T13:00:01Z', 2),
-        row('2026-12-11T17:00:00Z', null),
-        row('2026-12-11T18:00:00Z', 3),
+        row('2026-12-11T12:30:00Z', 0),
+        row('2026-12-12T01:00:01Z', 2),
+        row('2026-12-12T04:00:00Z', null),
+        row('2026-12-12T06:00:00Z', 3),
     ];
     const segments = priceSegments(data, 'input', DEFAULT_GAP_MS);
     assert.deepEqual(segments.map(segment => segment.map(point => point.price)), [[1, 0], [2], [3]]);
@@ -34,4 +34,11 @@ test('sorts numerically within currencies and keeps missing prices last in both 
     ];
     assert.deepEqual(sortComparison(rows, 'input', true).map(r => r.service), ['a', 'b', 'c', 'x']);
     assert.deepEqual(sortComparison(rows, 'input', false).map(r => r.service), ['a', 'c', 'b', 'x']);
+});
+
+test('model search matches mixed case and all query terms across the catalogue', () => {
+    const models = ['moonshotai/kimi-k3.1-pro', 'qwen/qwen4-max', 'qwen/qwen3.8-flash'];
+    assert.deepEqual(filterModels(models, ' QWEN   max '), ['qwen/qwen4-max']);
+    assert.deepEqual(filterModels(models, 'kimi PRO'), ['moonshotai/kimi-k3.1-pro']);
+    assert.deepEqual(filterModels(models, '   '), models);
 });

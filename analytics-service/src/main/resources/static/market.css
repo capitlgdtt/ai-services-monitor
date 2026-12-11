@@ -13,3 +13,5 @@
 #comparison-table th[aria-sort="ascending"] button::after { content: " ↑"; }
 #comparison-table th[aria-sort="descending"] button::after { content: " ↓"; }
 #comparison-table td:nth-child(2), #comparison-table td:nth-child(3), #comparison-table td:nth-child(4) { white-space: nowrap; }
+
+#model-search { width: min(230px, 80vw); }

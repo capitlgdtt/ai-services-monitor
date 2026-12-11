@@ -4,7 +4,8 @@
 <div class="service-picker"><label>Сервисы для сравнения<select id="service-choice"></select></label>
 <button type="button" id="add-service">Добавить</button>
 <button type="button" id="add-all">Все в таблицу</button></div>
-<label>С даты · UTC<input id="from" type="date" required></label><label>По дату · UTC<input id="to" type="date" required></label><label>Валюта токенных тарифов<select id="currency"><option value="">Исходная</option><option>RUB</option><option>USD</option></select></label><label>Модель<select id="model"></select></label></form>
+<label>С даты · UTC<input id="from" type="date" required></label><label>По дату · UTC<input id="to" type="date" required></label><label>Валюта токенных тарифов<select id="currency"><option value="">Исходная</option><option>RUB</option><option>USD</option></select></label><label>Поиск модели<input id="model-search" type="search" placeholder="Например, qwen max" autocomplete="off"></label>
+<label>Модель<select id="model"></select></label></form>
 <ul id="selected-services" aria-label="Выбранные сервисы"></ul>
 <p id="selection-status" role="status"></p>
 <p id="status" role="status"></p><section><div class="bar"><h2>Цена за миллион токенов</h2><select aria-label="Направление цены" id="direction"><option value="input">Входные токены</option><option value="output">Выходные токены</option></select></div><p id="legend"></p><p id="graph-note" class="secondary"></p><canvas id="graph" aria-label="График наблюдений. Значения доступны в таблице ниже."></canvas></section>

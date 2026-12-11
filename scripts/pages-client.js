@@ -3,18 +3,22 @@ export const manifest = await fetch('manifest.json', {cache:'no-store'}).then(r 
     return r.json();
 });
 const files = new Map();
-async function load(service) {
-    if (!manifest.files[service]) return [];
-    if (!files.has(service)) {
-        const promise = fetch(manifest.files[service]).then(async r => {
-            if (!r.ok) throw Error('Не удалось загрузить наблюдения '+service);
-            const bytes = r.body.pipeThrough(new DecompressionStream('gzip'));
+function loadFile(path) {
+    if (!files.has(path)) {
+        const promise = fetch(path).then(async response => {
+            if (!response.ok) throw Error('Не удалось загрузить опубликованные данные.');
+            const bytes = response.body.pipeThrough(new DecompressionStream('gzip'));
             return new Response(bytes).json();
         });
-        files.set(service,promise);
-        promise.catch(()=>files.delete(service));
+        files.set(path, promise);
+        promise.catch(() => files.delete(path));
     }
-    return files.get(service);
+    return files.get(path);
+}
+
+async function load(service) {
+    const path = manifest.files[service];
+    return path ? loadFile(path) : [];
 }
 function range(rows,q) {
     if(q.from>q.to) throw Error('Начало периода должно предшествовать концу.');
@@ -40,7 +44,13 @@ async function series(q) {
 export async function get(path,q={}) {
     if(path==='services')return Object.keys(manifest.files).sort();
     if(path==='models') {
-        const rows=(await Promise.all([...new Set(q.services)].map(load))).flat();
+        if (!q.services?.length && manifest.modelCatalogue) {
+            if (q.from > q.to) throw Error('Начало периода должно предшествовать концу.');
+            const catalogue = await loadFile(manifest.modelCatalogue);
+            return Object.keys(catalogue).filter(model => catalogue[model].some(date => date >= q.from && date <= q.to));
+        }
+        const services = q.services?.length ? q.services : Object.keys(manifest.files);
+        const rows=(await Promise.all([...new Set(services)].map(load))).flat();
         return [...new Set(range(rows,q).filter(r=>r.record_type==='model').map(r=>r.item))].sort();
     }
     if(path==='tariffs') {

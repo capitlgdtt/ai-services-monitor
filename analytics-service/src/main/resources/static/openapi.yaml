@@ -244,7 +244,7 @@ paths:
       parameters:
       - name: services
         in: query
-        description: Repeat for each service. Use this parameter or the legacy left and right pair.
+        description: Repeat for each service. Use this parameter or the legacy left and right pair. Omit both selections to list models across all services.
         style: form
         explode: true
         schema:

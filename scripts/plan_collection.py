@@ -1,4 +1,4 @@
-"""Decide whether the current six-hour window needs work."""
+"""Decide whether the current collection window needs work."""
 import json
 import os
 from datetime import datetime, timezone

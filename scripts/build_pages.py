@@ -9,7 +9,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-from collection_health import FRESHNESS, GRACE, INTERVAL, freshness
+from collection_health import FRESHNESS, GRACE, INTERVAL, SLOT_OFFSET, freshness
 
 def query(sql):
     result = subprocess.run(["docker", "compose", "exec", "-T", "postgres", "psql", "-XAt",
@@ -17,33 +17,39 @@ def query(sql):
                             stdout=subprocess.PIPE, check=True)
     return json.loads(result.stdout.decode("utf-8").strip() or "[]")
 
+def write_data(output, records):
+    payload = gzip.compress(json.dumps(records, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), mtime=0)
+    filename = "data-" + hashlib.sha256(payload).hexdigest()[:20] + ".json.gz"
+    (output / filename).write_bytes(payload)
+    return filename
+
+
 def build(dataset, output):
     if output.exists() and any(output.iterdir()):
         raise ValueError("Choose an empty site directory")
     output.mkdir(parents=True, exist_ok=True)
     rows = json.loads((dataset / "observations.json").read_text(encoding="utf-8"))
     by_service = defaultdict(list)
+    model_dates = defaultdict(set)
     for row in rows:
         row["observed_at"] = datetime.fromisoformat(row["observed_at"]).astimezone(timezone.utc).isoformat()
         by_service[row["service"]].append(row)
-    files = {}
-    for service, records in by_service.items():
-        payload = gzip.compress(json.dumps(records, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), mtime=0)
-        name = "data-" + hashlib.sha256(payload).hexdigest()[:20] + ".json.gz"
-        (output / name).write_bytes(payload)
-        files[service] = name
+        if row["record_type"] == "model":
+            model_dates[row["item"]].add(row["observed_at"][:10])
+    files = {service: write_data(output, records) for service, records in by_service.items()}
+    catalogue = write_data(output, {name: sorted(dates) for name, dates in sorted(model_dates.items())})
     rates = query("SELECT coalesce(json_agg(json_build_object('date',requested_date,"
                   "'effectiveDate',effective_date,'rubPerUsd',rub_per_usd,'source',source)), '[]') FROM usd_rub_rate")
     classifications = query("SELECT coalesce(json_agg(payload), '[]') FROM snapshot_classification")
     result_file = Path("build/collection-result.json")
     status = json.loads(result_file.read_text(encoding="utf-8")) if result_file.exists() else None
     manifest = {"generatedAt": datetime.now(timezone.utc).isoformat(), "files": files, "rates": rates,
-                "classifications": classifications, "collection": status,
+                "classifications": classifications, "collection": status, "modelCatalogue": catalogue,
                 "lastObservedAt": max(row["observed_at"] for row in rows),
                 "freshness": {"maxAgeSeconds": int(FRESHNESS.total_seconds()),
                               "graceSeconds": int(GRACE.total_seconds()),
                               "intervalSeconds": int(INTERVAL.total_seconds()),
-                              "offsetSeconds": 17 * 60, "sources": freshness(rows, status)}}
+                              "offsetSeconds": int(SLOT_OFFSET.total_seconds()), "sources": freshness(rows, status)}}
     (output / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
     static = Path("analytics-service/src/main/resources/static")
     html = (static / "index.html").read_text(encoding="utf-8")
@@ -55,7 +61,7 @@ def build(dataset, output):
 <tbody id="source-freshness"></tbody>
 </table></div>
 <details class="collection-details"><summary>Журнал окон сбора</summary>
-<p>Окно длится шесть часов. Резервный сбор проверяет его после 30 минут ожидания.</p>
+<p>Окно длится 12 часов. Резервный сбор проверяет его после 30 минут ожидания.</p>
 <div class="scroll"><table>
 <thead><tr><th>Окно</th><th>Запуск</th><th>Результат</th><th>Завершён</th></tr></thead>
 <tbody id="collection-journal"></tbody>

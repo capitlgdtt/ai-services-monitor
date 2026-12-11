@@ -28,7 +28,24 @@ try {
     const evaluate=async(expression)=>{const r=await rpc('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.text);return r.result.value;};
     await rpc('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:profile});
     await rpc('Page.navigate',{url:base});
-    await until(()=>evaluate("document.querySelector('#model')?.options.length>0"));
+    await until(()=>evaluate("document.querySelector('#model')?.options.length>1"));
+    if (await evaluate("document.querySelectorAll('#selected-services li').length") !== 0) {
+        throw Error('Services should be empty when the page opens');
+    }
+    const addService = service => evaluate(`
+        document.querySelector('#service-choice').value = ${JSON.stringify(service)};
+        document.querySelector('#service-choice').dispatchEvent(new Event('change'));
+        document.querySelector('#add-service').click();
+    `);
+    const search = query => evaluate(`
+        document.querySelector('#model-search').value = ${JSON.stringify(query)};
+        document.querySelector('#model-search').dispatchEvent(new Event('input'));
+        [...document.querySelector('#model').options].filter(option => option.value).map(option => option.value);
+    `);
+    const matches = await search('KIMI k2.6');
+    if (!matches.includes('moonshotai/kimi-k2.6') || matches.some(id => !id.includes('kimi') || !id.includes('k2.6'))) {
+        throw Error('Model search failed with no services selected');
+    }
     if(process.env.DASHBOARD_CHECK_FRESHNESS==='1'){
         const sources=await evaluate("[...document.querySelectorAll('#source-freshness tr')].map(r=>r.cells[0].textContent)");
         if(sources.length!==5 || !sources.includes('Models.dev'))throw Error('Missing source freshness rows');
@@ -36,6 +53,8 @@ try {
         if(!journal)throw Error('Missing collection journal');
     }
     await evaluate("document.querySelector('#model').value='moonshotai/kimi-k2.6'; document.querySelector('#model').dispatchEvent(new Event('change'))");
+    await addService('openrouter');
+    await addService('deepinfra');
     await until(()=>evaluate("!document.querySelector('#csv').disabled && [...document.querySelectorAll('#rows tr')].some(r=>r.cells[2].textContent==='moonshotai/kimi-k2.6')"));
     await evaluate("document.querySelector('#currency').value='RUB';document.querySelector('#currency').dispatchEvent(new Event('change'))");
     await until(()=>evaluate("!document.querySelector('#csv').disabled && document.querySelector('#status').textContent.includes('RUB/USD')"));
@@ -48,17 +67,34 @@ try {
     }
     if (process.env.DASHBOARD_CHECK_COMPARISON === '1') {
         const picked = await evaluate("document.querySelectorAll('#selected-services input:checked').length");
-        if (picked !== 2) throw Error('Expected two default series');
-        await evaluate(`
-            document.querySelector('#service-choice').value = 'togetherai';
-            document.querySelector('#add-service').click();
-        `);
+        if (picked !== 2) throw Error('Expected two explicitly selected series');
+        await addService('togetherai');
         await until(() => evaluate("document.querySelectorAll('#comparison-rows tr').length === 3 && !document.querySelector('#csv').disabled"));
+        if (!(await search('qwen4 max')).includes('qwen/qwen4-max')) throw Error('Model filter missed Qwen');
         await evaluate(`
-            document.querySelector('#model').value = 'qwen/qwen3.8-flash';
+            window.priceLineStrokes = 0;
+            const context = document.querySelector('#graph').getContext('2d');
+            const lineTo = context.lineTo;
+            context.lineTo = function (...args) {
+                if (context.strokeStyle !== '#dde4dd') window.priceLineStrokes++;
+                return lineTo.apply(this, args);
+            };
+            document.querySelector('#model').value = 'qwen/qwen4-max';
             document.querySelector('#model').dispatchEvent(new Event('change'));
         `);
-        await until(() => evaluate("document.querySelectorAll('#legend span').length === 3"));
+        try {
+            await until(() => evaluate("document.querySelectorAll('#legend span').length === 3 && window.priceLineStrokes > 0"));
+        } catch (error) {
+            const graph = await evaluate(`({
+                legend: document.querySelector('#legend').textContent,
+                strokes: window.priceLineStrokes,
+                model: document.querySelector('#model').value,
+                status: document.querySelector('#status').textContent,
+            })`);
+            const screenshot = await rpc('Page.captureScreenshot',{format:'png'});
+            await fs.writeFile(path.join(folder, 'dashboard-failed.png'), Buffer.from(screenshot.data,'base64'));
+            throw Error('Expected three plotted series with lines: ' + JSON.stringify(graph), {cause: error});
+        }
         await evaluate("document.querySelector('[data-sort=input]').click()");
         const comparison = await evaluate(`[...document.querySelectorAll('#comparison-rows tr')].map(row =>
             Number(row.cells[1].textContent.replace(/[^0-9,]/g, '').replace(',', '.')))`);
@@ -68,7 +104,7 @@ try {
         await evaluate("document.querySelector('[data-sort=input]').click()");
         const descending = await evaluate("document.querySelector('[data-sort=input]').closest('th').getAttribute('aria-sort')");
         if (descending !== 'descending') throw Error('Price sort direction did not change');
-        const available = await evaluate("document.querySelector('#service-choice').options.length + 3");
+        const available = await evaluate("document.querySelector('#service-choice').options.length - 1 + 3");
         await evaluate("document.querySelector('#add-all').click()");
         await until(() => evaluate(`document.querySelectorAll('#comparison-rows tr').length === ${available}
             && document.querySelectorAll('#legend span').length === 3 && !document.querySelector('#csv').disabled`));
@@ -80,6 +116,13 @@ try {
     }
     const screenshot=await rpc('Page.captureScreenshot',{format:'png'});
     await fs.writeFile(path.join(folder,'dashboard.png'),Buffer.from(screenshot.data,'base64'));
-    console.log('Dashboard filters, RUB valuation and both downloads passed. Rows: '+count);
+    await evaluate(`while (document.querySelector('#selected-services button')) {
+        document.querySelector('#selected-services button').click();
+    }`);
+    await until(() => evaluate("document.querySelector('#status').textContent.includes('Добавьте сервисы')"));
+    if (!(await search('KIMI k2.6')).includes('moonshotai/kimi-k2.6')) {
+        throw Error('Models disappeared after removing all services');
+    }
+    console.log('Empty selection, model search, RUB valuation and both downloads passed. Rows: '+count);
     await rpc('Browser.close');
 } finally { socket?.close(); browser.kill(); }

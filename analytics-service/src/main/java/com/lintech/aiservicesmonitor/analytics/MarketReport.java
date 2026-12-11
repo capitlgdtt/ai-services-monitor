@@ -37,9 +37,8 @@ class MarketReport {
         return db.sql("SELECT DISTINCT service FROM observation ORDER BY service").query(String.class).list();
     }
 
-    private static final String PERIOD = """
-            o.service IN (:services) AND o.observed_at >= :start AND o.observed_at < :end
-            """;
+    private static final String DATE_FILTER = "o.observed_at >= :start AND o.observed_at < :end";
+    private static final String PERIOD = "o.service IN (:services) AND " + DATE_FILTER;
 
     static List<String> selectedServices(List<String> services, String left, String right) {
         if (services == null) {
@@ -57,20 +56,29 @@ class MarketReport {
         return unique;
     }
 
-    private Map<String, ?> params(List<String> services, String left, String right, LocalDate from, LocalDate to) {
+    private Map<String, OffsetDateTime> dateParams(LocalDate from, LocalDate to) {
         if (from.isAfter(to) || to.isAfter(from.plusYears(1))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a period of up to one year");
         }
-        return Map.of("services", selectedServices(services, left, right), "start", from.atStartOfDay().atOffset(ZoneOffset.UTC),
+        return Map.of("start", from.atStartOfDay().atOffset(ZoneOffset.UTC),
                 "end", to.plusDays(1).atStartOfDay().atOffset(ZoneOffset.UTC));
+    }
+
+    private Map<String, ?> params(List<String> services, String left, String right, LocalDate from, LocalDate to) {
+        Map<String, Object> filters = new HashMap<>(dateParams(from, to));
+        filters.put("services", selectedServices(services, left, right));
+        return filters;
     }
 
     @GetMapping("/models")
     List<String> models(@RequestParam(required = false) List<String> services,
                         @RequestParam(required = false) String left, @RequestParam(required = false) String right,
                         @RequestParam LocalDate from, @RequestParam LocalDate to) {
+        boolean anyService = services == null && left == null && right == null;
         return db.sql("SELECT DISTINCT m.model FROM observation o JOIN observation_model m USING(task_id) WHERE "
-                + PERIOD + " ORDER BY m.model").params(params(services,left,right,from,to)).query(String.class).list();
+                + (anyService ? DATE_FILTER : PERIOD) + " ORDER BY m.model")
+                .params(anyService ? dateParams(from, to) : params(services, left, right, from, to))
+                .query(String.class).list();
     }
 
     record Fee(UUID taskId, Instant observedAt, String service, String source, String item, String unit, String currency, BigDecimal amount) {}

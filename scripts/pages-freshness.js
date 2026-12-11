@@ -32,7 +32,10 @@ function renderJournal(collection, limits, now) {
     const offset = limits.offsetSeconds * 1000;
     const current = Math.floor((now - offset) / interval) * interval + offset;
     const earliest = Date.parse(journal[0].slot);
-    for (let slot = current; slot >= Math.max(earliest, current - 11 * interval); slot -= interval) {
+    const start = Math.max(earliest, current - 11 * interval);
+    const slots = new Set([...entries.keys()].filter(slot => slot >= start && slot <= now));
+    for (let slot = current; slot >= start; slot -= interval) slots.add(slot);
+    for (const slot of [...slots].sort((a, b) => b - a).slice(0, 12)) {
         const item = entries.get(slot);
         const row = table.insertRow();
         cell(row, stamp(slot));

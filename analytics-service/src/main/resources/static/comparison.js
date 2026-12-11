@@ -1,6 +1,6 @@
 export const MAX_LINES = 6;
 export const MAX_SERVICES = 50;
-export const DEFAULT_GAP_MS = (6 * 60 + 30) * 60_000;
+export const DEFAULT_GAP_MS = (12 * 60 + 30) * 60_000;
 
 export function priceSegments(observations, direction, maxGap = DEFAULT_GAP_MS) {
     const segments = [];
@@ -60,4 +60,9 @@ export function sortComparison(rows, field, ascending) {
         }
         return a.service.localeCompare(b.service);
     });
+}
+
+export function filterModels(models, query) {
+    const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    return models.filter(model => terms.every(term => model.toLowerCase().includes(term)));
 }

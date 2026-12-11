@@ -1,9 +1,11 @@
-import {DEFAULT_GAP_MS, MAX_LINES, MAX_SERVICES, latestByService, priceSegments, sortComparison} from './comparison.js';
+import {DEFAULT_GAP_MS, MAX_LINES, MAX_SERVICES, filterModels, latestByService, priceSegments, sortComparison} from './comparison.js';
 
 const el = id => document.getElementById(id);
 const colors = ['#127657', '#ab521c', '#3763a4', '#994d86', '#795d06', '#4d6170'];
 let rows = [], version = 0, quote = null;
 let availableServices = [];
+let catalogue = [];
+let catalogueRequest;
 let selectedServices = [];
 let graphServices = new Set();
 let sortField = 'service';
@@ -11,7 +13,28 @@ let ascending = true;
 let maxGapMs = DEFAULT_GAP_MS;
 const date = day => new Date(Date.now()+day*86400000).toISOString().slice(0,10);
 el('from').value=date(-30); el('to').value=date(0);
-const options = (select,items,value) => { select.replaceChildren(...items.map(x=>new Option(x,x))); if(items.includes(value)) select.value=value; };
+function options(select, items, value, placeholder) {
+    const firstOption = new Option(placeholder, '');
+    firstOption.disabled = true;
+    select.replaceChildren(firstOption, ...items.map(item => new Option(item, item)));
+    select.value = items.includes(value) ? value : '';
+}
+
+function modelOptions() {
+    const search = el('model-search').value;
+    const matches = filterModels(catalogue, search);
+    options(el('model'), matches, el('model').value, matches.length ? 'Выберите модель' : 'Модели не найдены');
+}
+
+function modelsForPeriod(from, to) {
+    const key = from + '/' + to;
+    if (catalogueRequest?.key !== key || catalogueRequest.expires <= Date.now()) {
+        const request = {key, expires: Date.now() + 60_000, promise: get('models', {from, to})};
+        catalogueRequest = request;
+        request.promise.catch(() => { if (catalogueRequest === request) catalogueRequest = undefined; });
+    }
+    return catalogueRequest.promise;
+}
 async function get(path,params={}) {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
@@ -154,8 +177,9 @@ function renderComparison() {
 
 function renderSelection() {
     const remaining = availableServices.filter(service => !selectedServices.includes(service));
-    options(el('service-choice'), remaining, el('service-choice').value);
-    el('add-service').disabled = el('add-all').disabled = !remaining.length || selectedServices.length >= MAX_SERVICES;
+    options(el('service-choice'), remaining, el('service-choice').value, 'Выберите сервис');
+    el('add-all').disabled = !remaining.length || selectedServices.length >= MAX_SERVICES;
+    el('add-service').disabled = el('add-all').disabled || !el('service-choice').value;
     const list = el('selected-services');
     list.replaceChildren();
     for (const service of selectedServices) {
@@ -181,7 +205,7 @@ function renderSelection() {
             selectedServices = selectedServices.filter(name => name !== service);
             graphServices.delete(service);
             renderSelection();
-            refresh(true);
+            refresh();
         };
         item.append(label, remove);
         list.append(item);
@@ -197,7 +221,7 @@ function addServices(services, showOnGraph) {
         if (showOnGraph && graphServices.size < MAX_LINES) graphServices.add(service);
     }
     renderSelection();
-    refresh(true);
+    refresh();
 }
 
 function render(){
@@ -216,21 +240,48 @@ function download(kind){
  const data=kind==='json'?JSON.stringify(rows,null,2):[cols.join(','),...rows.map(r=>cols.map(k=>cell(r[k])).join(','))].join('\r\n');
  const url=URL.createObjectURL(new Blob([data],{type:kind==='json'?'application/json':'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='observations.'+kind;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-async function refresh(reload){
+async function refresh(){
  const v=++version,q={services: [...selectedServices], from: el('from').value, to: el('to').value};
  rows=[];quote=null;el('insight').textContent='';render();el('fees').replaceChildren();el('status').textContent='Загрузка…';
- try{if(!q.services.length){options(el('model'),[]);renderComparison();el('status').textContent=availableServices.length?'Выберите сервисы для сравнения.':'В базе пока нет наблюдений.';return;}
- if(reload){const models=await get('models',q);if(v!==version)return;options(el('model'),models,el('model').value);}
- const model=el('model').value;
+ try{
+ if (!q.from || !q.to || q.from > q.to) {
+     el('status').textContent = 'Укажите начало и конец периода в хронологическом порядке.';
+     return;
+ }
+ const models = await modelsForPeriod(q.from, q.to);
+ if (v !== version) return;
+ catalogue = models;
+ modelOptions();
+ if (!q.services.length) {
+     el('status').textContent = availableServices.length ? 'Добавьте сервисы для сравнения.' : 'В базе пока нет наблюдений.';
+     return;
+ }
+ const model = el('model').value;
  const currency=el('currency').value;
  const [data,fees]=await Promise.all([model?get(currency?'valued-series':'series',{...q,model,currency}):[],get('tariffs',q)]);
- if(v!==version)return;quote=data.quote??null;rows=quote?data.rows.map(r=>({...r,fxDate:quote.effectiveDate,rubPerUsd:quote.rubPerUsd,fxSource:quote.source})):data;render();el('status').textContent=rows.length?'Наблюдений за период: '+rows.length:'Нет наблюдений модели за период.';
+ if(v!==version)return;quote=data.quote??null;rows=quote?data.rows.map(r=>({...r,fxDate:quote.effectiveDate,rubPerUsd:quote.rubPerUsd,fxSource:quote.source})):data;render();el('status').textContent=rows.length?'Наблюдений за период: '+rows.length
+     : model?'Нет наблюдений модели за период.':'Выберите модель для сравнения токенных тарифов.';
  if(quote)el('status').textContent+=' · Курс ЦБ на '+quote.effectiveDate+': '+quote.rubPerUsd+' RUB/USD';
  for(const f of fees){const line=document.createElement('div');line.textContent=[f.service,f.item,money(f.amount,f.currency),f.unit,f.observedAt].join(' · ');el('fees').append(line);}if(!fees.length)el('fees').textContent='Нет тарифов за выбранный период.';
  }catch(e){if(v===version)el('status').textContent=e.message;}
 }
 el('filters').onsubmit = event => event.preventDefault();
-for (const id of ['from', 'to', 'model', 'currency']) el(id).onchange = () => refresh(id === 'from' || id === 'to');
+for (const id of ['from', 'to', 'model', 'currency']) el(id).onchange = () => refresh();
+el('model-search').oninput = () => {
+    const previous = el('model').value;
+    modelOptions();
+    if (previous !== el('model').value) refresh();
+};
+el('model-search').onkeydown = event => {
+    if (event.key === 'Enter' && el('model').options.length === 2) {
+        event.preventDefault();
+        el('model').selectedIndex = 1;
+        refresh();
+    }
+};
+el('service-choice').onchange = () => {
+    el('add-service').disabled = el('add-all').disabled || !el('service-choice').value;
+};
 el('add-service').onclick = () => addServices([el('service-choice').value], true);
 el('add-all').onclick = () => addServices(availableServices, false);
 el('direction').onchange = chart;
@@ -247,11 +298,8 @@ for (const button of document.querySelectorAll('[data-sort]')) {
 }
 try {
     availableServices = await get('services');
-    selectedServices = [...new Set(['openrouter', 'deepinfra', ...availableServices])]
-        .filter(service => availableServices.includes(service)).slice(0, 2);
-    graphServices = new Set(selectedServices);
     renderSelection();
-    await refresh(true);
+    await refresh();
 } catch (error) {
     el('status').textContent = error.message;
 }

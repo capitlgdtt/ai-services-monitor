@@ -10,15 +10,16 @@ SOURCE_SERVICES = {
     "huggingface": ("huggingface",),
     "veselo": ("veselo",),
 }
-INTERVAL = timedelta(hours=6)
+INTERVAL = timedelta(hours=12)
+SLOT_OFFSET = timedelta(minutes=17)
 GRACE = timedelta(minutes=30)
 FRESHNESS = INTERVAL + GRACE
 
 
 def collection_slot(now):
-    offset = timedelta(minutes=17)
-    shifted = now.astimezone(timezone.utc) - offset
-    return shifted.replace(hour=shifted.hour // 6 * 6, minute=0, second=0, microsecond=0) + offset
+    shifted = now.astimezone(timezone.utc) - SLOT_OFFSET
+    midnight = shifted.replace(hour=0, minute=0, second=0, microsecond=0)
+    return midnight + ((shifted - midnight) // INTERVAL) * INTERVAL + SLOT_OFFSET
 
 
 def should_collect(mode, now, slot, previous, published):
