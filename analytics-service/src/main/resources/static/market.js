@@ -1,4 +1,4 @@
-import {DEFAULT_GAP_MS, MAX_LINES, MAX_SERVICES, filterModels, latestByService, priceSegments, sortComparison} from './comparison.js';
+import {DEFAULT_GAP_MS, MAX_LINES, MAX_SERVICES, filterModels, latestByService, priceSeries, sortComparison} from './comparison.js';
 
 const el = id => document.getElementById(id);
 const colors = ['#127657', '#ab521c', '#3763a4', '#994d86', '#795d06', '#4d6170'];
@@ -21,9 +21,16 @@ function options(select, items, value, placeholder) {
 }
 
 function modelOptions() {
-    const search = el('model-search').value;
+    const search = el('model-search').value.trim();
     const matches = filterModels(catalogue, search);
-    options(el('model'), matches, el('model').value, matches.length ? 'Выберите модель' : 'Модели не найдены');
+    const exact = matches.find(model => model.toLowerCase() === search.toLowerCase());
+    const selected = search && matches.length === 1 ? matches[0] : exact ?? el('model').value;
+    options(el('model'), matches, selected, matches.length ? 'Выберите модель' : 'Модели не найдены');
+    el('model-search-status').textContent = search
+        ? matches.length === 1 ? `Выбрана модель ${matches[0]}`
+            : matches.length ? `Найдено моделей: ${matches.length}. Выберите модель в списке.`
+                : 'За выбранный период совпадений нет.'
+        : '';
 }
 
 function modelsForPeriod(from, to) {
@@ -68,7 +75,7 @@ function chart() {
     const direction = el('direction').value;
     const series = [...graphServices].map((service, index) => ({
         service, color: colors[index],
-        segments: priceSegments(rows.filter(row => row.service === service), direction, maxGapMs),
+        ...priceSeries(rows.filter(row => row.service === service), direction, maxGapMs),
     })).filter(entry => entry.segments.length);
     const points = series.flatMap(entry => entry.segments.flat());
     if (!points.length) {
@@ -82,7 +89,7 @@ function chart() {
         return;
     }
     const gapMinutes = maxGapMs / 60_000;
-    note.textContent = `Время по UTC. Каждая точка — наблюдение. Разрыв линии означает отсутствие цены или интервал свыше ${Math.floor(gapMinutes / 60)} ч ${gapMinutes % 60} мин.`;
+    note.textContent = `Точки — наблюдения по UTC. Пунктир отмечает паузу в сборе свыше ${Math.floor(gapMinutes / 60)} ч ${gapMinutes % 60} мин. При неизвестной цене линия обрывается.`;
 
     const [currency] = currencies;
     let low = Infinity, high = -Infinity, maxPrice = 0.00000001;
@@ -117,12 +124,23 @@ function chart() {
         }
     }
 
-    for (const {service, color, segments} of series) {
+    for (const {service, color, segments, gaps} of series) {
         const label = document.createElement('span');
         label.textContent = service;
         label.style.setProperty('--color', color);
         legend.append(label);
         ctx.strokeStyle = ctx.fillStyle = color;
+        ctx.save();
+        ctx.setLineDash([5, 5]);
+        ctx.globalAlpha = 0.6;
+        ctx.lineWidth = 1.5;
+        for (const [from, to] of gaps) {
+            ctx.beginPath();
+            ctx.moveTo(x(from.time), y(from.price));
+            ctx.lineTo(x(to.time), y(to.price));
+            ctx.stroke();
+        }
+        ctx.restore();
         ctx.lineWidth = 2;
         for (const segment of segments) {
             if (segment.length > 1) {
@@ -179,7 +197,7 @@ function renderSelection() {
     const remaining = availableServices.filter(service => !selectedServices.includes(service));
     options(el('service-choice'), remaining, el('service-choice').value, 'Выберите сервис');
     el('add-all').disabled = !remaining.length || selectedServices.length >= MAX_SERVICES;
-    el('add-service').disabled = el('add-all').disabled || !el('service-choice').value;
+    el('service-choice').disabled = el('add-all').disabled;
     const list = el('selected-services');
     list.replaceChildren();
     for (const service of selectedServices) {
@@ -279,10 +297,7 @@ el('model-search').onkeydown = event => {
         refresh();
     }
 };
-el('service-choice').onchange = () => {
-    el('add-service').disabled = el('add-all').disabled || !el('service-choice').value;
-};
-el('add-service').onclick = () => addServices([el('service-choice').value], true);
+el('service-choice').onchange = () => addServices([el('service-choice').value], true);
 el('add-all').onclick = () => addServices(availableServices, false);
 el('direction').onchange = chart;
 window.addEventListener('resize', chart);

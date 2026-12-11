@@ -5,7 +5,7 @@
 #selected-services label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 #selected-services input { accent-color: #127657; }
 #selected-services button { border: 0; padding: 1px 5px; background: transparent; }
-#selection-status:empty, #graph-note:empty { display: none; }
+#selection-status:empty, #graph-note:empty, #model-search-status:empty { display: none; }
 #legend { flex-wrap: wrap; gap: 8px 18px; }
 .secondary { color: #536a60; font-size: 13px; }
 #comparison-table th button { background: transparent; border: none; text-align: left; padding: 0; font-weight: inherit; }

@@ -2,28 +2,29 @@ export const MAX_LINES = 6;
 export const MAX_SERVICES = 50;
 export const DEFAULT_GAP_MS = (12 * 60 + 30) * 60_000;
 
-export function priceSegments(observations, direction, maxGap = DEFAULT_GAP_MS) {
+export function priceSeries(observations, direction, maxGap = DEFAULT_GAP_MS) {
     const segments = [];
+    const gaps = [];
     let segment = [];
-    let previousTime;
     for (const row of observations) {
         const time = Date.parse(row.observedAt);
         const price = row[direction];
         if (!Number.isFinite(price) || !Number.isFinite(time)) {
             if (segment.length) segments.push(segment);
             segment = [];
-            previousTime = undefined;
             continue;
         }
-        if (segment.length && time - previousTime > maxGap) {
+        const point = {time, price, currency: row.currency};
+        const previous = segment.at(-1);
+        if (previous && time - previous.time > maxGap) {
             segments.push(segment);
+            gaps.push([previous, point]);
             segment = [];
         }
-        segment.push({time, price, currency: row.currency});
-        previousTime = time;
+        segment.push(point);
     }
     if (segment.length) segments.push(segment);
-    return segments;
+    return {segments, gaps};
 }
 
 export function latestByService(observations, services) {
@@ -62,7 +63,17 @@ export function sortComparison(rows, field, ascending) {
     });
 }
 
+function modelTokens(value) {
+    return value.toLowerCase().match(/[\p{L}]+|\d+(?:\.\d+)*/gu) ?? [];
+}
+
 export function filterModels(models, query) {
-    const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
-    return models.filter(model => terms.every(term => model.toLowerCase().includes(term)));
+    const terms = modelTokens(query);
+    if (!terms.length) return models;
+    return models.filter(model => {
+        const words = modelTokens(model);
+        return terms.every(term => /^\d/.test(term)
+            ? words.includes(term)
+            : words.some(word => word.includes(term)));
+    });
 }

@@ -3,7 +3,6 @@ import argparse
 import gzip
 import hashlib
 import json
-import shutil
 import subprocess
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -22,6 +21,14 @@ def write_data(output, records):
     filename = "data-" + hashlib.sha256(payload).hexdigest()[:20] + ".json.gz"
     (output / filename).write_bytes(payload)
     return filename
+
+
+def write_asset(output, name, content):
+    data = content.encode("utf-8")
+    stem, suffix = name.rsplit(".", 1)
+    versioned = f"{stem}-{hashlib.sha256(data).hexdigest()[:16]}.{suffix}"
+    (output / versioned).write_bytes(data)
+    return versioned
 
 
 def build(dataset, output):
@@ -50,7 +57,9 @@ def build(dataset, output):
                               "graceSeconds": int(GRACE.total_seconds()),
                               "intervalSeconds": int(INTERVAL.total_seconds()),
                               "offsetSeconds": int(SLOT_OFFSET.total_seconds()), "sources": freshness(rows, status)}}
-    (output / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+    manifest_data = json.dumps(manifest, ensure_ascii=False).encode("utf-8")
+    (output / "manifest.json").write_bytes(manifest_data)
+    revision = hashlib.sha256(manifest_data).hexdigest()[:16]
     static = Path("analytics-service/src/main/resources/static")
     html = (static / "index.html").read_text(encoding="utf-8")
     health = """<section aria-labelledby="freshness-heading">
@@ -70,7 +79,6 @@ def build(dataset, output):
 """
     html = html.replace('<form id="filters">', health + '<form id="filters">')
     html = html.replace('Классифицировать</button>', 'Сохранённая классификация</button>')
-    (output / "index.html").write_text(html, encoding="utf-8")
     js = (static / "market.js").read_text(encoding="utf-8")
     start = js.index("async function get(")
     end = js.index("const money =", start)
@@ -83,18 +91,25 @@ def build(dataset, output):
     js = "import {renderFreshness} from './pages-freshness.js';\n" + js
     js = js.replace("let maxGapMs = DEFAULT_GAP_MS;", "const maxGapMs = manifest.freshness.maxAgeSeconds * 1000;")
     js += "\nrenderFreshness(manifest);\nsetInterval(() => renderFreshness(manifest), 60_000);\n"
-    (output / "market.js").write_text(js, encoding="utf-8")
-    shutil.copyfile(static / "comparison.js", output / "comparison.js")
-    for name in ("pages-client.js", "pages-freshness.js"):
-        shutil.copyfile(Path("scripts") / name, output / name)
+    for path in (static / "comparison.js", Path("scripts/pages-client.js"), Path("scripts/pages-freshness.js")):
+        content = path.read_text(encoding="utf-8")
+        if path.name == "pages-client.js":
+            content = content.replace("fetch('manifest.json',", f"fetch('manifest.json?v={revision}',")
+        asset = write_asset(output, path.name, content)
+        js = js.replace(f"'./{path.name}'", f"'./{asset}'")
+    entry = write_asset(output, "market.js", js)
     css = (static / "market.css").read_text(encoding="utf-8")
-    (output / "market.css").write_text(css + """
+    css += """
 section[aria-labelledby="freshness-heading"] { margin: 0 0 20px; }
 .health-stale { color: #974111; font-weight: 600; }
 .health-fresh { color: #12634d; font-weight: 600; }
 .collection-details { margin-top: 12px; }
 .collection-details summary { cursor: pointer; }
-""", encoding="utf-8")
+"""
+    css_asset = write_asset(output, "market.css", css)
+    html = html.replace('src="market.js"', f'src="{entry}"')
+    html = html.replace('href="market.css"', f'href="{css_asset}"')
+    (output / "index.html").write_text(html, encoding="utf-8")
     (output / ".nojekyll").touch()
     print(f"Built {len(rows)} rows from {len(files)} services into {output}")
 

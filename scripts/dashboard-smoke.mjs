@@ -35,24 +35,25 @@ try {
     const addService = service => evaluate(`
         document.querySelector('#service-choice').value = ${JSON.stringify(service)};
         document.querySelector('#service-choice').dispatchEvent(new Event('change'));
-        document.querySelector('#add-service').click();
     `);
     const search = query => evaluate(`
         document.querySelector('#model-search').value = ${JSON.stringify(query)};
         document.querySelector('#model-search').dispatchEvent(new Event('input'));
         [...document.querySelector('#model').options].filter(option => option.value).map(option => option.value);
     `);
-    const matches = await search('KIMI k2.6');
-    if (!matches.includes('moonshotai/kimi-k2.6') || matches.some(id => !id.includes('kimi') || !id.includes('k2.6'))) {
-        throw Error('Model search failed with no services selected');
+    const matches = await search('kimi-2.6');
+    const selected = await evaluate("document.querySelector('#model').value");
+    if (JSON.stringify(matches) !== JSON.stringify(['moonshotai/kimi-k2.6']) || selected !== matches[0]) {
+        throw Error('Alias search did not select the unique model before adding any service');
     }
     if(process.env.DASHBOARD_CHECK_FRESHNESS==='1'){
+        const entry = await evaluate("document.querySelector('script[type=module]').getAttribute('src')");
+        if (!/^market-[a-f0-9]{16}\.js$/.test(entry)) throw Error('Entry module can be mixed with a cached deployment');
         const sources=await evaluate("[...document.querySelectorAll('#source-freshness tr')].map(r=>r.cells[0].textContent)");
         if(sources.length!==5 || !sources.includes('Models.dev'))throw Error('Missing source freshness rows');
         const journal=await evaluate("document.querySelectorAll('#collection-journal tr').length");
         if(!journal)throw Error('Missing collection journal');
     }
-    await evaluate("document.querySelector('#model').value='moonshotai/kimi-k2.6'; document.querySelector('#model').dispatchEvent(new Event('change'))");
     await addService('openrouter');
     await addService('deepinfra');
     await until(()=>evaluate("!document.querySelector('#csv').disabled && [...document.querySelectorAll('#rows tr')].some(r=>r.cells[2].textContent==='moonshotai/kimi-k2.6')"));
@@ -73,21 +74,24 @@ try {
         if (!(await search('qwen4 max')).includes('qwen/qwen4-max')) throw Error('Model filter missed Qwen');
         await evaluate(`
             window.priceLineStrokes = 0;
+            window.gapLineStrokes = 0;
             const context = document.querySelector('#graph').getContext('2d');
             const lineTo = context.lineTo;
             context.lineTo = function (...args) {
-                if (context.strokeStyle !== '#dde4dd') window.priceLineStrokes++;
+                if (context.getLineDash().length) window.gapLineStrokes++;
+                else if (context.strokeStyle !== '#dde4dd') window.priceLineStrokes++;
                 return lineTo.apply(this, args);
             };
             document.querySelector('#model').value = 'qwen/qwen4-max';
             document.querySelector('#model').dispatchEvent(new Event('change'));
         `);
         try {
-            await until(() => evaluate("document.querySelectorAll('#legend span').length === 3 && window.priceLineStrokes > 0"));
+            await until(() => evaluate("document.querySelectorAll('#legend span').length === 3 && window.priceLineStrokes > 0 && window.gapLineStrokes > 0"));
         } catch (error) {
             const graph = await evaluate(`({
                 legend: document.querySelector('#legend').textContent,
                 strokes: window.priceLineStrokes,
+                gaps: window.gapLineStrokes,
                 model: document.querySelector('#model').value,
                 status: document.querySelector('#status').textContent,
             })`);
@@ -120,7 +124,8 @@ try {
         document.querySelector('#selected-services button').click();
     }`);
     await until(() => evaluate("document.querySelector('#status').textContent.includes('Добавьте сервисы')"));
-    if (!(await search('KIMI k2.6')).includes('moonshotai/kimi-k2.6')) {
+    if (!(await search('kimi-2.6')).includes('moonshotai/kimi-k2.6') ||
+        await evaluate("document.querySelector('#model').value") !== 'moonshotai/kimi-k2.6') {
         throw Error('Models disappeared after removing all services');
     }
     console.log('Empty selection, model search, RUB valuation and both downloads passed. Rows: '+count);
