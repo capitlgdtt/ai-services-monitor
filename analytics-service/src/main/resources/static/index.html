@@ -23,5 +23,10 @@
 </section>
 <section><div class="bar"><h2>Наблюдения</h2><div><button id="csv" disabled>CSV ↓</button> <button id="json" disabled>JSON ↓</button></div></div><div class="scroll"><table><thead><tr><th>Дата · UTC</th><th>Сервис</th><th>Модель</th><th>Вход</th><th>Выход</th><th>Изменение</th><th>Источник</th></tr></thead><tbody id="rows"></tbody></table></div></section>
 <section><div class="bar"><h2>Другие тарифы</h2></div><div id="fees"></div></section>
+<details><summary>Регистрация и оплата из России</summary>
+<p>Статусы по опубликованным правилам поставщиков. Для оплаты проверяется поддержка карт российских банков.</p>
+<div class="scroll"><table>
+<thead><tr><th scope="col">Сервис</th><th scope="col">Регистрация из РФ</th><th scope="col">Карта банка РФ</th><th scope="col">Дата проверки</th></tr></thead>
+<tbody id="regional-access"></tbody></table></div></details>
 <section><div class="bar"><h2>Сводка по первому выбранному сервису</h2><div><button id="classify">Классифицировать</button> <button id="summary">Составить сводку</button></div></div><p id="insight" role="status"></p></section>
 </main><script type="module" src="market.js"></script></html>

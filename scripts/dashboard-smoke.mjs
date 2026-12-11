@@ -56,6 +56,21 @@ try {
     }
     await addService('openrouter');
     await addService('deepinfra');
+    if (process.env.DASHBOARD_CHECK_REGIONAL === '1') {
+        const regional = await evaluate(`[...document.querySelectorAll('#regional-access tr')].map(r => ({
+            product: r.cells[0].textContent,
+            registration: r.cells[1].querySelector('a')?.href,
+            payment: r.cells[2].querySelector('a')?.href,
+            date: r.cells[3].textContent
+        }))`);
+        const openai = regional.find(row => row.product === 'OpenAI API');
+        const deepinfra = regional.find(row => row.product === 'deepinfra');
+        if (!openai?.registration || !openai.payment || !openai.date || !deepinfra || deepinfra.payment) {
+            throw Error('Regional access should show documented restrictions and leave unknown payment unconfirmed');
+        }
+        await until(() => evaluate("document.querySelector('#fees').textContent.includes('за минуту входного аудио')"));
+        console.log('Regional evidence and normalized audio tariffs passed.');
+    }
     await until(()=>evaluate("!document.querySelector('#csv').disabled && [...document.querySelectorAll('#rows tr')].some(r=>r.cells[2].textContent==='moonshotai/kimi-k2.6')"));
     await evaluate("document.querySelector('#currency').value='RUB';document.querySelector('#currency').dispatchEvent(new Event('change'))");
     await until(()=>evaluate("!document.querySelector('#csv').disabled && document.querySelector('#status').textContent.includes('RUB/USD')"));

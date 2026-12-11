@@ -1,5 +1,7 @@
 import {DEFAULT_GAP_MS, MAX_LINES, MAX_SERVICES, filterModels, latestByService, priceSeries, sortComparison} from './comparison.js';
 
+import {renderRegionalAccess} from './regional-access.js';
+
 const el = id => document.getElementById(id);
 const colors = ['#127657', '#ab521c', '#3763a4', '#994d86', '#795d06', '#4d6170'];
 let rows = [], version = 0, quote = null;
@@ -280,7 +282,17 @@ async function refresh(){
  if(v!==version)return;quote=data.quote??null;rows=quote?data.rows.map(r=>({...r,fxDate:quote.effectiveDate,rubPerUsd:quote.rubPerUsd,fxSource:quote.source})):data;render();el('status').textContent=rows.length?'Наблюдений за период: '+rows.length
      : model?'Нет наблюдений модели за период.':'Выберите модель для сравнения токенных тарифов.';
  if(quote)el('status').textContent+=' · Курс ЦБ на '+quote.effectiveDate+': '+quote.rubPerUsd+' RUB/USD';
- for(const f of fees){const line=document.createElement('div');line.textContent=[f.service,f.item,money(f.amount,f.currency),f.unit,f.observedAt].join(' · ');el('fees').append(line);}if(!fees.length)el('fees').textContent='Нет тарифов за выбранный период.';
+ const audioUnits = {
+     audio_input_minute: 'за минуту входного аудио',
+     audio_output_minute: 'за минуту сгенерированного аудио'
+ };
+ for (const f of fees) {
+     const line = document.createElement('div');
+     const unit = Object.hasOwn(audioUnits, f.unit) ? audioUnits[f.unit] : f.unit;
+     line.textContent = [f.service, f.item, money(f.amount, f.currency), unit, f.observedAt].join(' · ');
+     el('fees').append(line);
+ }
+ if (!fees.length) el('fees').textContent = 'Нет тарифов за выбранный период.';
  }catch(e){if(v===version)el('status').textContent=e.message;}
 }
 el('filters').onsubmit = event => event.preventDefault();
@@ -313,6 +325,7 @@ for (const button of document.querySelectorAll('[data-sort]')) {
 }
 try {
     availableServices = await get('services');
+    renderRegionalAccess(el('regional-access'), availableServices);
     renderSelection();
     await refresh();
 } catch (error) {

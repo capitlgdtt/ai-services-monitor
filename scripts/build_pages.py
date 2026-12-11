@@ -91,7 +91,8 @@ def build(dataset, output):
     js = "import {renderFreshness} from './pages-freshness.js';\n" + js
     js = js.replace("let maxGapMs = DEFAULT_GAP_MS;", "const maxGapMs = manifest.freshness.maxAgeSeconds * 1000;")
     js += "\nrenderFreshness(manifest);\nsetInterval(() => renderFreshness(manifest), 60_000);\n"
-    for path in (static / "comparison.js", Path("scripts/pages-client.js"), Path("scripts/pages-freshness.js")):
+    for path in (static / "comparison.js", static / "regional-access.js",
+                 Path("scripts/pages-client.js"), Path("scripts/pages-freshness.js")):
         content = path.read_text(encoding="utf-8")
         if path.name == "pages-client.js":
             content = content.replace("fetch('manifest.json',", f"fetch('manifest.json?v={revision}',")
