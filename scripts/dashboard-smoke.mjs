@@ -46,6 +46,38 @@ try {
         const exported=format==='json'?JSON.parse(bytes).length:bytes.trimEnd().split(/\r?\n/).length-1;
         if(exported!==count)throw Error(format+' row count mismatch');
     }
+    if (process.env.DASHBOARD_CHECK_COMPARISON === '1') {
+        const picked = await evaluate("document.querySelectorAll('#selected-services input:checked').length");
+        if (picked !== 2) throw Error('Expected two default series');
+        await evaluate(`
+            document.querySelector('#service-choice').value = 'togetherai';
+            document.querySelector('#add-service').click();
+        `);
+        await until(() => evaluate("document.querySelectorAll('#comparison-rows tr').length === 3 && !document.querySelector('#csv').disabled"));
+        await evaluate(`
+            document.querySelector('#model').value = 'qwen/qwen3.8-flash';
+            document.querySelector('#model').dispatchEvent(new Event('change'));
+        `);
+        await until(() => evaluate("document.querySelectorAll('#legend span').length === 3"));
+        await evaluate("document.querySelector('[data-sort=input]').click()");
+        const comparison = await evaluate(`[...document.querySelectorAll('#comparison-rows tr')].map(row =>
+            Number(row.cells[1].textContent.replace(/[^0-9,]/g, '').replace(',', '.')))`);
+        if (!comparison.every((price, i) => price > 0 && (i === 0 || price >= comparison[i - 1]))) {
+            throw Error('Comparison prices were not sorted numerically');
+        }
+        await evaluate("document.querySelector('[data-sort=input]').click()");
+        const descending = await evaluate("document.querySelector('[data-sort=input]').closest('th').getAttribute('aria-sort')");
+        if (descending !== 'descending') throw Error('Price sort direction did not change');
+        const available = await evaluate("document.querySelector('#service-choice').options.length + 3");
+        await evaluate("document.querySelector('#add-all').click()");
+        await until(() => evaluate(`document.querySelectorAll('#comparison-rows tr').length === ${available}
+            && document.querySelectorAll('#legend span').length === 3 && !document.querySelector('#csv').disabled`));
+        if (await evaluate("document.querySelectorAll('#selected-services input:checked').length") !== 3) {
+            throw Error('Adding all to the table changed the graph selection');
+        }
+        console.log('Three plotted services, numeric sorting and full comparison table passed.');
+        await evaluate("document.querySelector('#graph').closest('section').scrollIntoView()");
+    }
     const screenshot=await rpc('Page.captureScreenshot',{format:'png'});
     await fs.writeFile(path.join(folder,'dashboard.png'),Buffer.from(screenshot.data,'base64'));
     console.log('Dashboard filters, RUB valuation and both downloads passed. Rows: '+count);

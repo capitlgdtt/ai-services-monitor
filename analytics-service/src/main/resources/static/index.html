@@ -1,8 +1,26 @@
 <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Мониторинг AI-сервисов</title><link rel="stylesheet" href="market.css">
 <header><b>AI Services Monitor</b><span>Аналитика рынка</span></header><main><h1>История тарифов</h1>
-<form id="filters"><label>Первый сервис<select id="left"></select></label><label>Второй сервис<select id="right"></select></label><label>С даты · UTC<input id="from" type="date" required></label><label>По дату · UTC<input id="to" type="date" required></label><label>Валюта токенных тарифов<select id="currency"><option value="">Исходная</option><option>RUB</option><option>USD</option></select></label><label>Модель<select id="model"></select></label></form>
-<p id="status" role="status"></p><section><div class="bar"><h2>Цена за миллион токенов</h2><select aria-label="Направление цены" id="direction"><option value="input">Входные токены</option><option value="output">Выходные токены</option></select></div><p id="legend"></p><canvas id="graph" aria-label="График наблюдений. Значения доступны в таблице ниже."></canvas></section>
+<form id="filters">
+<div class="service-picker"><label>Сервисы для сравнения<select id="service-choice"></select></label>
+<button type="button" id="add-service">Добавить</button>
+<button type="button" id="add-all">Все в таблицу</button></div>
+<label>С даты · UTC<input id="from" type="date" required></label><label>По дату · UTC<input id="to" type="date" required></label><label>Валюта токенных тарифов<select id="currency"><option value="">Исходная</option><option>RUB</option><option>USD</option></select></label><label>Модель<select id="model"></select></label></form>
+<ul id="selected-services" aria-label="Выбранные сервисы"></ul>
+<p id="selection-status" role="status"></p>
+<p id="status" role="status"></p><section><div class="bar"><h2>Цена за миллион токенов</h2><select aria-label="Направление цены" id="direction"><option value="input">Входные токены</option><option value="output">Выходные токены</option></select></div><p id="legend"></p><p id="graph-note" class="secondary"></p><canvas id="graph" aria-label="График наблюдений. Значения доступны в таблице ниже."></canvas></section>
+<section aria-labelledby="comparison-heading">
+<h2 id="comparison-heading">Последние цены за период</h2>
+<p id="comparison-note" class="secondary">По одному снимку на сервис. Цены указаны за миллион токенов.</p>
+<div class="scroll"><table id="comparison-table">
+<thead><tr>
+<th scope="col" aria-sort="ascending"><button type="button" data-sort="service">Сервис</button></th>
+<th scope="col"><button type="button" data-sort="input">Вход</button></th>
+<th scope="col"><button type="button" data-sort="output">Выход</button></th>
+<th scope="col"><button type="button" data-sort="observedAt">Дата · UTC</button></th>
+<th scope="col">Статус модели</th><th scope="col">Источник</th>
+</tr></thead><tbody id="comparison-rows"></tbody></table></div>
+</section>
 <section><div class="bar"><h2>Наблюдения</h2><div><button id="csv" disabled>CSV ↓</button> <button id="json" disabled>JSON ↓</button></div></div><div class="scroll"><table><thead><tr><th>Дата · UTC</th><th>Сервис</th><th>Модель</th><th>Вход</th><th>Выход</th><th>Изменение</th><th>Источник</th></tr></thead><tbody id="rows"></tbody></table></div></section>
 <section><div class="bar"><h2>Другие тарифы</h2></div><div id="fees"></div></section>
-<section><div class="bar"><h2>Сводка по первому сервису</h2><div><button id="classify">Классифицировать</button> <button id="summary">Составить сводку</button></div></div><p id="insight" role="status"></p></section>
+<section><div class="bar"><h2>Сводка по первому выбранному сервису</h2><div><button id="classify">Классифицировать</button> <button id="summary">Составить сводку</button></div></div><p id="insight" role="status"></p></section>
 </main><script type="module" src="market.js"></script></html>

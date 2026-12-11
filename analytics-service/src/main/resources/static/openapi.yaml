@@ -242,14 +242,25 @@ paths:
     get:
       summary: Observed model IDs during an inclusive UTC date range
       parameters:
+      - name: services
+        in: query
+        description: Repeat for each service. Use this parameter or the legacy left and right pair.
+        style: form
+        explode: true
+        schema:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: string
       - name: left
         in: query
-        required: true
+        description: First service in the legacy pair.
         schema:
           type: string
       - name: right
         in: query
-        required: true
+        description: Second service in the legacy pair.
         schema:
           type: string
       - name: from
@@ -279,14 +290,25 @@ paths:
     get:
       summary: Token prices and model membership
       parameters:
+      - name: services
+        in: query
+        description: Repeat for each service. Use this parameter or the legacy left and right pair.
+        style: form
+        explode: true
+        schema:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: string
       - name: left
         in: query
-        required: true
+        description: First service in the legacy pair.
         schema:
           type: string
       - name: right
         in: query
-        required: true
+        description: Second service in the legacy pair.
         schema:
           type: string
       - name: from
@@ -321,14 +343,25 @@ paths:
     get:
       summary: Download observation rows as CSV
       parameters:
+      - name: services
+        in: query
+        description: Repeat for each service. Use this parameter or the legacy left and right pair.
+        style: form
+        explode: true
+        schema:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: string
       - name: left
         in: query
-        required: true
+        description: First service in the legacy pair.
         schema:
           type: string
       - name: right
         in: query
-        required: true
+        description: Second service in the legacy pair.
         schema:
           type: string
       - name: from
@@ -361,14 +394,25 @@ paths:
     get:
       summary: Non-token tariffs in their published units
       parameters:
+      - name: services
+        in: query
+        description: Repeat for each service. Use this parameter or the legacy left and right pair.
+        style: form
+        explode: true
+        schema:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: string
       - name: left
         in: query
-        required: true
+        description: First service in the legacy pair.
         schema:
           type: string
       - name: right
         in: query
-        required: true
+        description: Second service in the legacy pair.
         schema:
           type: string
       - name: from
@@ -417,14 +461,25 @@ paths:
     get:
       summary: Value all observations at the rate on the last day of the period
       parameters:
+      - name: services
+        in: query
+        description: Repeat for each service. Use this parameter or the legacy left and right pair.
+        style: form
+        explode: true
+        schema:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: string
       - name: left
         in: query
-        required: true
+        description: First service in the legacy pair.
         schema:
           type: string
       - name: right
         in: query
-        required: true
+        description: Second service in the legacy pair.
         schema:
           type: string
       - name: from

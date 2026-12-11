@@ -25,6 +25,11 @@ jobs:
       - run: chmod +x gradlew && ./gradlew build --console=plain
       - name: Check checkpoint retention
         run: python -m unittest discover -s scripts -p 'test_*.py'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check comparison chart and sorting
+        run: node --test scripts/test_comparison.mjs
       - name: Store test reports
         if: always()
         uses: actions/upload-artifact@v4

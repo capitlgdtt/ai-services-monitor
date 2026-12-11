@@ -41,28 +41,46 @@ class MarketReport {
             o.service IN (:services) AND o.observed_at >= :start AND o.observed_at < :end
             """;
 
-    private Map<String, ?> params(String left, String right, LocalDate from, LocalDate to) {
+    static List<String> selectedServices(List<String> services, String left, String right) {
+        if (services == null) {
+            if (left == null || right == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Specify services or both left and right");
+            }
+            services = List.of(left, right);
+        } else if (left != null || right != null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Specify one service selection");
+        }
+        var unique = services.stream().distinct().toList();
+        if (unique.isEmpty() || unique.size() > 50 || unique.stream().anyMatch(String::isBlank)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Specify 1 to 50 services");
+        }
+        return unique;
+    }
+
+    private Map<String, ?> params(List<String> services, String left, String right, LocalDate from, LocalDate to) {
         if (from.isAfter(to) || to.isAfter(from.plusYears(1))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a period of up to one year");
         }
-        return Map.of("services", List.of(left, right), "start", from.atStartOfDay().atOffset(ZoneOffset.UTC),
+        return Map.of("services", selectedServices(services, left, right), "start", from.atStartOfDay().atOffset(ZoneOffset.UTC),
                 "end", to.plusDays(1).atStartOfDay().atOffset(ZoneOffset.UTC));
     }
 
     @GetMapping("/models")
-    List<String> models(@RequestParam String left, @RequestParam String right,
+    List<String> models(@RequestParam(required = false) List<String> services,
+                        @RequestParam(required = false) String left, @RequestParam(required = false) String right,
                         @RequestParam LocalDate from, @RequestParam LocalDate to) {
         return db.sql("SELECT DISTINCT m.model FROM observation o JOIN observation_model m USING(task_id) WHERE "
-                + PERIOD + " ORDER BY m.model").params(params(left,right,from,to)).query(String.class).list();
+                + PERIOD + " ORDER BY m.model").params(params(services,left,right,from,to)).query(String.class).list();
     }
 
     record Fee(UUID taskId, Instant observedAt, String service, String source, String item, String unit, String currency, BigDecimal amount) {}
 
     @GetMapping("/tariffs")
-    List<Fee> tariffs(@RequestParam String left, @RequestParam String right, @RequestParam LocalDate from, @RequestParam LocalDate to) {
+    List<Fee> tariffs(@RequestParam(required = false) List<String> services,
+                        @RequestParam(required = false) String left, @RequestParam(required = false) String right, @RequestParam LocalDate from, @RequestParam LocalDate to) {
         return db.sql("SELECT o.task_id,o.observed_at,o.service,o.source,t.item,t.unit,t.currency,t.amount "
                 + "FROM observation o JOIN observation_tariff t USING(task_id) WHERE " + PERIOD
-                + " ORDER BY o.observed_at,o.task_id,t.item,t.unit").params(params(left,right,from,to))
+                + " ORDER BY o.observed_at,o.task_id,t.item,t.unit").params(params(services,left,right,from,to))
                 .query((r,n) -> new Fee(r.getObject(1,UUID.class),r.getObject(2,OffsetDateTime.class).toInstant(),
                         r.getString(3),r.getString(4),r.getString(5),r.getString(6),r.getString(7),r.getBigDecimal(8))).list();
     }
@@ -72,9 +90,10 @@ class MarketReport {
 
     @GetMapping("/series")
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public List<Point> series(@RequestParam String left, @RequestParam String right, @RequestParam String model,
+    public List<Point> series(@RequestParam(required = false) List<String> services,
+                        @RequestParam(required = false) String left, @RequestParam(required = false) String right, @RequestParam String model,
                               @RequestParam LocalDate from, @RequestParam LocalDate to) {
-        var filters = params(left,right,from,to);
+        var filters = params(services,left,right,from,to);
         String revision = db.sql("SELECT md5(coalesce(string_agg(o.task_id::text, ',' ORDER BY o.task_id), '')) FROM observation o WHERE "
                 + PERIOD).params(filters).query(String.class).single();
         String key = "market:series:v1:" + revision + ":" + model;
@@ -103,11 +122,12 @@ class MarketReport {
 
     @GetMapping("/valued-series")
     @Transactional(isolation = Isolation.REPEATABLE_READ)
-    public Valuation valued(@RequestParam String left,@RequestParam String right,@RequestParam String model,
+    public Valuation valued(@RequestParam(required = false) List<String> services,
+                     @RequestParam(required = false) String left, @RequestParam(required = false) String right,@RequestParam String model,
                      @RequestParam LocalDate from,@RequestParam LocalDate to,@RequestParam String currency) {
         if (!List.of("RUB","USD").contains(currency)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Unsupported currency");
         var quote=rates.quote(to);
-        var raw=series(left,right,model,from,to);
+        var raw=series(services,left,right,model,from,to);
         return new Valuation(quote,raw.stream().map(p->new Point(p.taskId,p.observedAt,p.service,p.source,p.model,
                 p.membership,p.currency==null?null:currency,quote.convert(p.input,p.currency,currency),
                 quote.convert(p.output,p.currency,currency))).toList());
@@ -115,10 +135,11 @@ class MarketReport {
 
     @GetMapping(value="/series.csv", produces="text/csv;charset=UTF-8")
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public ResponseEntity<String> csv(@RequestParam String left, @RequestParam String right, @RequestParam String model,
+    public ResponseEntity<String> csv(@RequestParam(required = false) List<String> services,
+                        @RequestParam(required = false) String left, @RequestParam(required = false) String right, @RequestParam String model,
                                       @RequestParam LocalDate from, @RequestParam LocalDate to) {
         StringBuilder out = new StringBuilder("taskId,observedAt,service,source,model,membership,currency,inputPerMillion,outputPerMillion\r\n");
-        for (Point p : series(left,right,model,from,to)) {
+        for (Point p : series(services,left,right,model,from,to)) {
             out.append(java.util.stream.Stream.of(p.taskId,p.observedAt,p.service,p.source,p.model,p.membership,
                     p.currency,p.input,p.output).map(MarketReport::cell).collect(Collectors.joining(","))).append("\r\n");
         }

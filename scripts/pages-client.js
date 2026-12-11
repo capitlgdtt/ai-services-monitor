@@ -24,7 +24,7 @@ const numeric = value=>value==null?null:Number(value);
 const order = (a,b)=>a.observedAt.localeCompare(b.observedAt)||a.taskId.localeCompare(b.taskId);
 async function series(q) {
     const result=[];
-    for (const service of [...new Set([q.left,q.right])]) {
+    for (const service of [...new Set(q.services)]) {
         const snapshots=new Map();
         for(const row of range(await load(service),q)) {
             if(!snapshots.has(row.task_id))snapshots.set(row.task_id,{taskId:row.task_id,observedAt:row.observed_at,
@@ -40,11 +40,11 @@ async function series(q) {
 export async function get(path,q={}) {
     if(path==='services')return Object.keys(manifest.files).sort();
     if(path==='models') {
-        const rows=(await Promise.all([...new Set([q.left,q.right])].map(load))).flat();
+        const rows=(await Promise.all([...new Set(q.services)].map(load))).flat();
         return [...new Set(range(rows,q).filter(r=>r.record_type==='model').map(r=>r.item))].sort();
     }
     if(path==='tariffs') {
-        const rows=(await Promise.all([...new Set([q.left,q.right])].map(load))).flat();
+        const rows=(await Promise.all([...new Set(q.services)].map(load))).flat();
         return range(rows,q).filter(r=>r.record_type==='tariff').map(r=>({taskId:r.task_id,service:r.service,item:r.item,
             amount:numeric(r.amount),currency:r.currency,unit:r.unit,observedAt:r.observed_at})).sort(order);
     }

@@ -1,41 +1,214 @@
+import {DEFAULT_GAP_MS, MAX_LINES, MAX_SERVICES, latestByService, priceSegments, sortComparison} from './comparison.js';
+
 const el = id => document.getElementById(id);
-const colors = ['#127657','#b45b1a'];
+const colors = ['#127657', '#ab521c', '#3763a4', '#994d86', '#795d06', '#4d6170'];
 let rows = [], version = 0, quote = null;
+let availableServices = [];
+let selectedServices = [];
+let graphServices = new Set();
+let sortField = 'service';
+let ascending = true;
+let maxGapMs = DEFAULT_GAP_MS;
 const date = day => new Date(Date.now()+day*86400000).toISOString().slice(0,10);
 el('from').value=date(-30); el('to').value=date(0);
 const options = (select,items,value) => { select.replaceChildren(...items.map(x=>new Option(x,x))); if(items.includes(value)) select.value=value; };
 async function get(path,params={}) {
-  const r=await fetch('/api/v1/market/'+path+'?'+new URLSearchParams(params));
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    for (const item of Array.isArray(value) ? value : [value]) search.append(key, item);
+  }
+  const r=await fetch('/api/v1/market/'+path+'?'+search);
   if(!r.ok) throw Error('Запрос завершился с кодом '+r.status);
   return r.json();
 }
 const money = (n,c) => n==null?'—':n.toLocaleString('ru',{maximumFractionDigits:8})+' '+c;
-function chart(){
- const canvas=el('graph'), ctx=canvas.getContext('2d'), w=canvas.clientWidth,h=canvas.clientHeight,dpr=devicePixelRatio;
- canvas.width=w*dpr;canvas.height=h*dpr;ctx.scale(dpr,dpr);
- const key=el('direction').value, known=rows.filter(r=>r[key]!=null);
- if(!known.length){ctx.fillText('Нет опубликованной цены',16,40);return;}
- const currencies=[...new Set(known.map(r=>r.currency))];
- if(currencies.length>1){ctx.fillText('В выборке несколько валют. См. таблицу.',16,40);return;}
- const max=Math.max(...known.map(r=>r[key]),0.00000001), dates=rows.map(r=>Date.parse(r.observedAt)),lo=Math.min(...dates),hi=Math.max(...dates);
- ctx.font='12px Segoe UI';ctx.fillStyle='#42584c';
- for(let i=0;i<=4;i++){const y=15+(h-52)*i/4;ctx.strokeStyle='#dde4dd';ctx.beginPath();ctx.moveTo(82,y);ctx.lineTo(w-15,y);ctx.stroke();ctx.fillText(money(max*(1-i/4),currencies[0]),2,y+4);}
- ctx.fillText(new Date(lo).toISOString().slice(0,10),82,h-7);ctx.fillText(new Date(hi).toISOString().slice(0,10),Math.max(85,w-85),h-7);
- const names=[...new Set(rows.map(r=>r.service))].sort();el('legend').replaceChildren();
- names.forEach((name,i)=>{const color=colors[i], label=document.createElement('span');label.textContent=name;label.style.setProperty('--color',color);el('legend').append(label);
- let last=null;for(const r of rows.filter(r=>r.service===name)){if(r[key]==null){last=null;continue;}
- const x=82+(w-100)*(hi===lo?0.5:(Date.parse(r.observedAt)-lo)/(hi-lo)),y=15+(h-52)*(1-r[key]/max);
- ctx.strokeStyle=color;ctx.fillStyle=color;if(last){ctx.beginPath();ctx.moveTo(...last);ctx.lineTo(x,y);ctx.stroke();}ctx.beginPath();ctx.arc(x,y,3,0,2*Math.PI);ctx.fill();last=[x,y];}});
+const axisTime = new Intl.DateTimeFormat('ru', {
+    timeZone: 'UTC', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
+});
+
+function chart() {
+    const canvas = el('graph'), ctx = canvas.getContext('2d');
+    const width = canvas.clientWidth, height = canvas.clientHeight, dpr = devicePixelRatio;
+    canvas.width = width * dpr;
+    canvas.height = height * dpr;
+    ctx.scale(dpr, dpr);
+    ctx.font = '12px Segoe UI';
+    ctx.fillStyle = '#42584c';
+
+    const legend = el('legend'), note = el('graph-note');
+    legend.replaceChildren();
+    note.textContent = '';
+    if (!graphServices.size) {
+        ctx.fillText('Выберите сервисы для графика.', 16, 40);
+        return;
+    }
+    const direction = el('direction').value;
+    const series = [...graphServices].map((service, index) => ({
+        service, color: colors[index],
+        segments: priceSegments(rows.filter(row => row.service === service), direction, maxGapMs),
+    })).filter(entry => entry.segments.length);
+    const points = series.flatMap(entry => entry.segments.flat());
+    if (!points.length) {
+        ctx.fillText('Нет опубликованной цены', 16, 40);
+        return;
+    }
+    const currencies = new Set(points.map(point => point.currency));
+    if (currencies.size > 1) {
+        ctx.fillText('Выберите общую валюту для графика.', 16, 40);
+        note.textContent = 'Исходные ставки доступны в таблице.';
+        return;
+    }
+    const gapMinutes = maxGapMs / 60_000;
+    note.textContent = `Время по UTC. Каждая точка — наблюдение. Разрыв линии означает отсутствие цены или интервал свыше ${Math.floor(gapMinutes / 60)} ч ${gapMinutes % 60} мин.`;
+
+    const [currency] = currencies;
+    let low = Infinity, high = -Infinity, maxPrice = 0.00000001;
+    for (const point of points) {
+        low = Math.min(low, point.time);
+        high = Math.max(high, point.time);
+        maxPrice = Math.max(maxPrice, point.price);
+    }
+    const left = Math.min(115, width / 3), right = width - 18;
+    const top = 14, bottom = height - 34;
+    const x = time => left + (right - left) * (high === low ? 0.5 : (time - low) / (high - low));
+    const y = price => bottom - (bottom - top) * price / maxPrice;
+    ctx.strokeStyle = '#dde4dd';
+    for (let tick = 0; tick <= 4; tick++) {
+        const price = maxPrice * tick / 4;
+        const lineY = y(price);
+        ctx.beginPath();
+        ctx.moveTo(left, lineY);
+        ctx.lineTo(right, lineY);
+        ctx.stroke();
+        ctx.fillText(money(price, currency), 2, lineY + 4, left - 6);
+    }
+    ctx.textAlign = 'center';
+    if (low === high) {
+        ctx.fillText(axisTime.format(low) + ' UTC', x(low), height - 9);
+    } else {
+        const ticks = width < 500 ? 2 : 4;
+        for (let tick = 0; tick < ticks; tick++) {
+            const time = low + (high - low) * tick / (ticks - 1);
+            ctx.textAlign = tick === 0 ? 'left' : tick === ticks - 1 ? 'right' : 'center';
+            ctx.fillText(axisTime.format(time), x(time), height - 9);
+        }
+    }
+
+    for (const {service, color, segments} of series) {
+        const label = document.createElement('span');
+        label.textContent = service;
+        label.style.setProperty('--color', color);
+        legend.append(label);
+        ctx.strokeStyle = ctx.fillStyle = color;
+        ctx.lineWidth = 2;
+        for (const segment of segments) {
+            if (segment.length > 1) {
+                ctx.beginPath();
+                ctx.moveTo(x(segment[0].time), y(segment[0].price));
+                for (const point of segment.slice(1)) ctx.lineTo(x(point.time), y(point.price));
+                ctx.stroke();
+            }
+            for (const point of segment) {
+                ctx.beginPath();
+                ctx.arc(x(point.time), y(point.price), 3, 0, 2 * Math.PI);
+                ctx.fill();
+            }
+        }
+    }
 }
+
+function sourceCell(row, url) {
+    const cell = row.insertCell();
+    if (!url || !/^https?:\/\//i.test(url)) {
+        cell.textContent = url || '—';
+        return;
+    }
+    const link = document.createElement('a');
+    link.href = url;
+    if (link.protocol === 'https:' || link.protocol === 'http:') {
+        link.textContent = link.hostname;
+        cell.append(link);
+    } else {
+        cell.textContent = url;
+    }
+}
+
+function renderComparison() {
+    const tbody = el('comparison-rows');
+    tbody.replaceChildren();
+    if (!el('model').value) return;
+    const modelState = {present: 'В каталоге', absent: 'Отсутствует', unknown: 'Охват неизвестен'};
+    const latest = latestByService(rows, selectedServices);
+    for (const row of sortComparison(latest, sortField, ascending)) {
+        const tr = tbody.insertRow();
+        for (const value of [row.service, money(row.input, row.currency), money(row.output, row.currency),
+                row.observedAt?.replace('T', ' ').slice(0, 19) ?? '—', modelState[row.membership] ?? 'Нет снимка']) {
+            tr.insertCell().textContent = value;
+        }
+        sourceCell(tr, row.source);
+    }
+    const currencies = new Set(latest.filter(row => row.input != null || row.output != null).map(row => row.currency));
+    el('comparison-note').textContent = 'По одному снимку на сервис. Цены указаны за миллион токенов.'
+        + (currencies.size > 1 ? ' При сортировке цен ставки сгруппированы по валюте.' : '');
+}
+
+function renderSelection() {
+    const remaining = availableServices.filter(service => !selectedServices.includes(service));
+    options(el('service-choice'), remaining, el('service-choice').value);
+    el('add-service').disabled = el('add-all').disabled = !remaining.length || selectedServices.length >= MAX_SERVICES;
+    const list = el('selected-services');
+    list.replaceChildren();
+    for (const service of selectedServices) {
+        const item = document.createElement('li');
+        const label = document.createElement('label');
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = graphServices.has(service);
+        checkbox.disabled = !checkbox.checked && graphServices.size >= MAX_LINES;
+        checkbox.setAttribute('aria-label', `На графике · ${service}`);
+        checkbox.onchange = () => {
+            if (checkbox.checked) graphServices.add(service);
+            else graphServices.delete(service);
+            renderSelection();
+            chart();
+        };
+        label.append(checkbox, service);
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.textContent = '×';
+        remove.setAttribute('aria-label', `Убрать ${service} из сравнения`);
+        remove.onclick = () => {
+            selectedServices = selectedServices.filter(name => name !== service);
+            graphServices.delete(service);
+            renderSelection();
+            refresh(true);
+        };
+        item.append(label, remove);
+        list.append(item);
+    }
+    el('selection-status').textContent = selectedServices.length
+        ? `В таблице: ${selectedServices.length}. На графике: ${graphServices.size} из ${MAX_LINES}.` : '';
+}
+
+function addServices(services, showOnGraph) {
+    const remaining = availableServices.filter(service => !selectedServices.includes(service));
+    for (const service of services.filter(name => remaining.includes(name)).slice(0, MAX_SERVICES - selectedServices.length)) {
+        selectedServices.push(service);
+        if (showOnGraph && graphServices.size < MAX_LINES) graphServices.add(service);
+    }
+    renderSelection();
+    refresh(true);
+}
+
 function render(){
  const prev=new Map();el('rows').replaceChildren();el('legend').replaceChildren();
  for(const r of rows){const tr=document.createElement('tr'), p=prev.get(r.service), diff=[];
  if(p){if(p.membership!==r.membership)diff.push('Состав');if(p.membership==='present'&&r.membership==='present'){if(p.input!==r.input)diff.push('Вход');if(p.output!==r.output)diff.push('Выход');}}
  const state={absent:'Отсутствует',unknown:'Охват неизвестен'};
  for(const val of [r.observedAt.replace('T',' ').slice(0,19),r.service,r.model,money(r.input,r.currency),money(r.output,r.currency),diff.join(', ')||state[r.membership]||'—'])tr.insertCell().textContent=val;
- const cell=tr.insertCell();if(/^https?:\/\//.test(r.source)){const a=document.createElement('a');a.href=r.source;a.textContent=new URL(r.source).hostname;cell.append(a);}else cell.textContent=r.source;
+ sourceCell(tr, r.source);
  prev.set(r.service,r);el('rows').append(tr);}
- el('json').disabled=el('csv').disabled=!rows.length;chart();
+ el('json').disabled=el('csv').disabled=!rows.length;renderComparison();chart();
 }
 function download(kind){
  const cols=['taskId','observedAt','service','source','model','membership','currency','input','output',...(quote?['fxDate','rubPerUsd','fxSource']:[])];
@@ -44,9 +217,9 @@ function download(kind){
  const url=URL.createObjectURL(new Blob([data],{type:kind==='json'?'application/json':'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='observations.'+kind;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 async function refresh(reload){
- const v=++version,q=Object.fromEntries(['left','right','from','to'].map(k=>[k,el(k).value]));
+ const v=++version,q={services: [...selectedServices], from: el('from').value, to: el('to').value};
  rows=[];quote=null;el('insight').textContent='';render();el('fees').replaceChildren();el('status').textContent='Загрузка…';
- try{if(!q.left||!q.right){el('status').textContent='В базе пока нет наблюдений.';return;}
+ try{if(!q.services.length){options(el('model'),[]);renderComparison();el('status').textContent=availableServices.length?'Выберите сервисы для сравнения.':'В базе пока нет наблюдений.';return;}
  if(reload){const models=await get('models',q);if(v!==version)return;options(el('model'),models,el('model').value);}
  const model=el('model').value;
  const currency=el('currency').value;
@@ -56,12 +229,35 @@ async function refresh(reload){
  for(const f of fees){const line=document.createElement('div');line.textContent=[f.service,f.item,money(f.amount,f.currency),f.unit,f.observedAt].join(' · ');el('fees').append(line);}if(!fees.length)el('fees').textContent='Нет тарифов за выбранный период.';
  }catch(e){if(v===version)el('status').textContent=e.message;}
 }
-el('filters').onsubmit=e=>e.preventDefault();for(const k of ['left','right','from','to','model','currency'])el(k).onchange=()=>refresh(k!=='model');
-el('direction').onchange=chart;window.addEventListener('resize',chart);for(const k of ['csv','json'])el(k).onclick=()=>download(k);
-try{const services=await get('services');options(el('left'),services,'openrouter');options(el('right'),services,'deepinfra');await refresh(true);}catch(e){el('status').textContent=e.message;}
+el('filters').onsubmit = event => event.preventDefault();
+for (const id of ['from', 'to', 'model', 'currency']) el(id).onchange = () => refresh(id === 'from' || id === 'to');
+el('add-service').onclick = () => addServices([el('service-choice').value], true);
+el('add-all').onclick = () => addServices(availableServices, false);
+el('direction').onchange = chart;
+window.addEventListener('resize', chart);
+for (const kind of ['csv', 'json']) el(kind).onclick = () => download(kind);
+for (const button of document.querySelectorAll('[data-sort]')) {
+    button.onclick = () => {
+        ascending = sortField === button.dataset.sort ? !ascending : true;
+        sortField = button.dataset.sort;
+        for (const heading of document.querySelectorAll('#comparison-table th[aria-sort]')) heading.removeAttribute('aria-sort');
+        button.closest('th').setAttribute('aria-sort', ascending ? 'ascending' : 'descending');
+        renderComparison();
+    };
+}
+try {
+    availableServices = await get('services');
+    selectedServices = [...new Set(['openrouter', 'deepinfra', ...availableServices])]
+        .filter(service => availableServices.includes(service)).slice(0, 2);
+    graphServices = new Set(selectedServices);
+    renderSelection();
+    await refresh(true);
+} catch (error) {
+    el('status').textContent = error.message;
+}
 
 async function insight(action) {
- const v=version, points=rows.filter(r=>r.service===el('left').value);
+ const v=version, points=rows.filter(r=>r.service===selectedServices[0]);
  const message=el('insight');
  if(points.length<(action==='summary'?2:1)){message.textContent='Недостаточно снимков первого сервиса за период.';return;}
  const first=points[0], last=points.at(-1);

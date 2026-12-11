@@ -75,8 +75,10 @@ def build(dataset, output):
     end = js.index(" if(version===v)message.textContent=", start)
     js = js[:start] + " const answer=await storedInsight(action,params);\n" + js[end:]
     js = "import {renderFreshness} from './pages-freshness.js';\n" + js
+    js = js.replace("let maxGapMs = DEFAULT_GAP_MS;", "const maxGapMs = manifest.freshness.maxAgeSeconds * 1000;")
     js += "\nrenderFreshness(manifest);\nsetInterval(() => renderFreshness(manifest), 60_000);\n"
     (output / "market.js").write_text(js, encoding="utf-8")
+    shutil.copyfile(static / "comparison.js", output / "comparison.js")
     for name in ("pages-client.js", "pages-freshness.js"):
         shutil.copyfile(Path("scripts") / name, output / name)
     css = (static / "market.css").read_text(encoding="utf-8")

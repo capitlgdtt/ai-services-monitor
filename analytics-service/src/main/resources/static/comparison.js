@@ -1,0 +1,63 @@
+export const MAX_LINES = 6;
+export const MAX_SERVICES = 50;
+export const DEFAULT_GAP_MS = (6 * 60 + 30) * 60_000;
+
+export function priceSegments(observations, direction, maxGap = DEFAULT_GAP_MS) {
+    const segments = [];
+    let segment = [];
+    let previousTime;
+    for (const row of observations) {
+        const time = Date.parse(row.observedAt);
+        const price = row[direction];
+        if (!Number.isFinite(price) || !Number.isFinite(time)) {
+            if (segment.length) segments.push(segment);
+            segment = [];
+            previousTime = undefined;
+            continue;
+        }
+        if (segment.length && time - previousTime > maxGap) {
+            segments.push(segment);
+            segment = [];
+        }
+        segment.push({time, price, currency: row.currency});
+        previousTime = time;
+    }
+    if (segment.length) segments.push(segment);
+    return segments;
+}
+
+export function latestByService(observations, services) {
+    const latest = new Map(services.map(service => [service, {service}]));
+    for (const row of observations) {
+        if (!latest.has(row.service)) continue;
+        const previous = latest.get(row.service);
+        const previousTime = Date.parse(previous.observedAt);
+        const time = Date.parse(row.observedAt);
+        if (!Number.isFinite(previousTime) || time > previousTime ||
+                (time === previousTime && row.taskId > previous.taskId)) {
+            latest.set(row.service, row);
+        }
+    }
+    return [...latest.values()];
+}
+
+export function sortComparison(rows, field, ascending) {
+    const sign = ascending ? 1 : -1;
+    return [...rows].sort((a, b) => {
+        const left = a[field], right = b[field];
+        if (left == null || right == null) {
+            if (left == null && right != null) return 1;
+            if (right == null && left != null) return -1;
+        } else if (field === 'input' || field === 'output') {
+            // Different currencies form separate groups and cannot be ranked against each other.
+            const currency = a.currency.localeCompare(b.currency);
+            if (currency) return currency;
+            if (left !== right) return sign * (left - right);
+        } else {
+            const comparison = field === 'observedAt'
+                ? Date.parse(left) - Date.parse(right) : left.localeCompare(right);
+            if (comparison) return sign * comparison;
+        }
+        return a.service.localeCompare(b.service);
+    });
+}
